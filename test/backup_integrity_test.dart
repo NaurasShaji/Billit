@@ -2,7 +2,7 @@ import 'package:billit/services/backup_integrity.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 Map<String, dynamic> _payload() => {
-      'meta': {'app': 'billit', 'version': '0.2.1'},
+      'meta': <String, dynamic>{'app': 'billit', 'version': '0.2.1'},
       'users': [
         {'id': 'admin', 'username': 'owner'},
       ],
