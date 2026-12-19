@@ -68,6 +68,15 @@ jobs:
             -validity 10000 \
             -dname "CN=Billit CI Build, OU=Temporary, O=Billit, L=Unknown, ST=Unknown, C=IN"
 
+      - name: Point Gradle at the temporary signing key
+        run: |
+          cat > android/key.properties <<'EOF'
+          storeFile=legacy_debug.keystore
+          storePassword=android
+          keyAlias=androiddebugkey
+          keyPassword=android
+          EOF
+
       - name: Build Android release APK
         run: flutter build apk --release
 

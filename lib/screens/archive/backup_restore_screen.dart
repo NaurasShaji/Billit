@@ -68,11 +68,16 @@ class _BackupRestoreTabState extends State<BackupRestoreTab>
   }
 
   Future<void> _initializeGoogleDrive() async {
-    // Try silent sign-in first
-    await DriveBackupService.instance.signIn(interactive: false);
-    if (mounted) {
-      await _refreshDriveBackups();
-      await _maybeRunAutoBackup();
+    // Try silent sign-in first. Network or account problems here must not
+    // surface as an unhandled error; the user can still sign in manually.
+    try {
+      await DriveBackupService.instance.signIn(interactive: false);
+      if (mounted) {
+        await _refreshDriveBackups();
+        await _maybeRunAutoBackup();
+      }
+    } catch (e) {
+      debugPrint('Google Drive auto sign-in skipped: $e');
     }
   }
 
@@ -147,6 +152,7 @@ class _BackupRestoreTabState extends State<BackupRestoreTab>
       } catch (_) {
         // Restore has committed; listing backups is a separate operation.
       }
+      if (!mounted) return;
       _showSuccessSnackbar(
         'Data restored. A pre-restore safety backup was saved to Google Drive. Sign in again to continue.',
       );

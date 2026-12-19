@@ -220,22 +220,25 @@ class _BulkProductImportScreenState extends State<BulkProductImportScreen> {
     setState(() => _busy = true);
     try {
       final box = Db.products;
-      for (final r in valid) {
-        final p = Product()
-          ..id = const Uuid().v4()
-          ..name = r.name
-          ..sellingPrice = r.selling
-          ..costPrice = r.cost
-          ..stock = r.stock
-          ..unit = r.unit
-          ..category = r.category
-          ..subCategory = r.subcategory
-          ..active = true
-          ..barcode = r.barcode.isEmpty ? null : r.barcode
-          ..hsnCode = r.hsn
-          ..gstRate = r.gst;
-        await box.put(p.id, p);
-      }
+      // All rows are added together: if one fails, none are kept.
+      await Db.transaction(() async {
+        for (final r in valid) {
+          final p = Product()
+            ..id = const Uuid().v4()
+            ..name = r.name
+            ..sellingPrice = r.selling
+            ..costPrice = r.cost
+            ..stock = r.stock
+            ..unit = r.unit
+            ..category = r.category
+            ..subCategory = r.subcategory
+            ..active = true
+            ..barcode = r.barcode.isEmpty ? null : r.barcode
+            ..hsnCode = r.hsn
+            ..gstRate = r.gst;
+          await box.put(p.id, p);
+        }
+      });
       if (!mounted) return;
       setState(() {
         _busy = false;

@@ -1,11 +1,11 @@
 import 'dart:convert';
 import 'dart:typed_data';
-import 'package:file_picker/file_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:pdf/pdf.dart';
 import 'package:share_plus/share_plus.dart';
 import '../models/models.dart';
+import '../utils/file_save.dart';
 import './payment_qr_service.dart';
 import './invoice_template_service.dart';
 import '../data/database.dart';
@@ -51,10 +51,9 @@ class PdfService {
       );
       return;
     }
-    await FilePicker.platform.saveFile(
+    await saveBytesWithPicker(
       dialogTitle: 'Save invoice PDF',
       fileName: pdf.filename,
-      type: FileType.custom,
       allowedExtensions: const ['pdf'],
       bytes: pdf.bytes,
     );
@@ -993,7 +992,7 @@ class PdfService {
             '$itemNumber. ${product?.name ?? 'Unknown Product'}',
             is58mm ? 15 : 24);
         final qty =
-            item.qty.toStringAsFixed(product?.unit == UnitType.kg ? 1 : 0);
+            _fmtQty(item.qty);
         final unitLabel = item.unitLabel.isNotEmpty
             ? item.unitLabel
             : (product?.unit.name ?? '');
@@ -1394,7 +1393,7 @@ class PdfService {
     final bool is58mm = thermalSize == ThermalSize.mm58;
     final product = Db.products.get(item.productId);
     final productName = product?.name ?? 'Unknown Product';
-    final qty = item.qty.toStringAsFixed(product?.unit == UnitType.kg ? 1 : 0);
+    final qty = _fmtQty(item.qty);
     final unitLabel =
         item.unitLabel.isNotEmpty ? item.unitLabel : (product?.unit.name ?? '');
 
@@ -1793,6 +1792,13 @@ class PdfService {
         ),
       ],
     );
+  }
+
+  /// 3 -> "3", 2.5 -> "2.5" (the old fixed 0/1 decimals turned 2.5 sqft into 3).
+  static String _fmtQty(double q) {
+    if (!q.isFinite) return '0';
+    if (q == q.roundToDouble()) return q.round().toString();
+    return q.toStringAsFixed(3).replaceFirst(RegExp(r'0+$'), '');
   }
 
   // Text truncation helper

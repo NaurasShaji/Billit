@@ -24,18 +24,20 @@ class PaymentQrService {
         .trim();
     final note =
         [notePrefix, sale.id].where((part) => part.isNotEmpty).join(' ');
-    return Uri(
-      scheme: 'upi',
-      host: 'pay',
-      queryParameters: <String, String>{
-        'pa': upiId,
-        if (payeeName.isNotEmpty) 'pn': payeeName,
-        'am': sale.totalAmount.toStringAsFixed(2),
-        'cu': 'INR',
-        'tr': sale.id,
-        if (note.isNotEmpty) 'tn': note,
-      },
-    ).toString();
+    // Built by hand: Uri.queryParameters writes spaces as "+", which UPI apps
+    // show literally. UPI links need %20.
+    final params = <String, String>{
+      'pa': upiId,
+      if (payeeName.isNotEmpty) 'pn': payeeName,
+      'am': sale.totalAmount.toStringAsFixed(2),
+      'cu': 'INR',
+      'tr': sale.id,
+      if (note.isNotEmpty) 'tn': note,
+    };
+    final query = params.entries
+        .map((e) => '${e.key}=${Uri.encodeComponent(e.value)}')
+        .join('&');
+    return 'upi://pay?$query';
   }
 
   /// QR module matrix (true = dark) so callers can draw the code as crisp

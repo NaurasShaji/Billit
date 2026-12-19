@@ -112,7 +112,7 @@ class _PrintOptionDialogState extends State<PrintOptionDialog> {
                                     final shouldPrint =
                                         await showThermalPreviewDialog(
                                             context, widget.sale);
-                                    if (shouldPrint == true) {
+                                    if (shouldPrint == true && context.mounted) {
                                       Navigator.of(context)
                                           .pop(PrintOption.thermal);
                                     }
@@ -174,7 +174,7 @@ class _PrintOptionDialogState extends State<PrintOptionDialog> {
                                           final shouldPrint =
                                               await showThermalPreviewDialog(
                                                   context, widget.sale);
-                                          if (shouldPrint == true) {
+                                          if (shouldPrint == true && context.mounted) {
                                             Navigator.of(context)
                                                 .pop(PrintOption.thermal);
                                           }

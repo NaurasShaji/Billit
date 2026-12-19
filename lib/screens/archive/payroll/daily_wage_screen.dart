@@ -71,7 +71,7 @@ class DailyWageScreen extends StatelessWidget {
 
               final todayStart = DateTime(DateTime.now().year,
                   DateTime.now().month, DateTime.now().day);
-              final todayEnd = todayStart.add(const Duration(days: 1));
+              final todayEnd = DateTime(todayStart.year, todayStart.month, todayStart.day + 1);
               final todaysPayments = expBox.values
                   .where((ex) =>
                       ex.category == 'Salary-Daily' &&
@@ -171,8 +171,8 @@ class DailyWageScreen extends StatelessWidget {
                         final e = dailyEmployees[index];
                         final controller = TextEditingController(
                             text: e.wage.toStringAsFixed(2));
-                        final isPaidToday = todaysPayments
-                            .any((ex) => ex.description.contains(e.name));
+                        final isPaidToday = todaysPayments.any(
+                            (ex) => ex.description == 'Daily wage paid to ${e.name}');
 
                         return Container(
                           margin: const EdgeInsets.only(bottom: 12),

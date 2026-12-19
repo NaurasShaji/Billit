@@ -24,6 +24,16 @@ class _ProductsTabState extends State<ProductsTab> {
     super.dispose();
   }
 
+  /// 10 -> "10", 2.5 -> "2.5"; never "2.5999999999".
+  String _qty(double v) {
+    if (!v.isFinite) return '0';
+    if (v == v.roundToDouble()) return v.round().toString();
+    return v
+        .toStringAsFixed(3)
+        .replaceFirst(RegExp(r'0+$'), '')
+        .replaceFirst(RegExp(r'\.$'), '');
+  }
+
   bool _matchesQuery(Product p, String q) {
     if (q.isEmpty) return true;
     return p.name.toLowerCase().contains(q) ||
@@ -386,7 +396,7 @@ class _ProductsTabState extends State<ProductsTab> {
                               borderRadius: BorderRadius.circular(10),
                             ),
                             child: Text(
-                              '${product.stock.toStringAsFixed(product.stock == product.stock.roundToDouble() ? 0 : 1)} ${product.unit.name}',
+                              '${_qty(product.stock)} ${product.unit.name}',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
@@ -501,7 +511,7 @@ class _ProductsTabState extends State<ProductsTab> {
                             borderRadius: BorderRadius.circular(12),
                           ),
                           child: Text(
-                            '${product.stock} ${product.unit.name}',
+                            '${_qty(product.stock)} ${product.unit.name}',
                             style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w500,
@@ -550,7 +560,7 @@ class _ProductsTabState extends State<ProductsTab> {
                           false;
                       if (confirm) {
                         await product.delete();
-                        setState(() {});
+                        if (mounted) setState(() {});
                       }
                     },
                     icon: const Icon(Icons.delete, color: Colors.red),
@@ -634,7 +644,7 @@ class _ProductsTabState extends State<ProductsTab> {
               // Stock
               _buildDetailRow(
                 'Stock',
-                '${product.stock.toStringAsFixed(product.unit == UnitType.kg ? 1 : 0)} ${product.unit.name}',
+                '${_qty(product.stock)} ${product.unit.name}',
                 Icons.inventory_2_outlined,
                 isLowStock ? Colors.orange : Colors.green,
               ),
@@ -705,7 +715,7 @@ class _ProductsTabState extends State<ProductsTab> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Current stock: ${product.stock} ${product.unit.name}'),
+            Text('Current stock: ${_qty(product.stock)} ${product.unit.name}'),
             const SizedBox(height: 12),
             TextField(
               controller: controller,
@@ -750,8 +760,8 @@ class _ProductsTabState extends State<ProductsTab> {
     controller.dispose();
     if (delta == null || !mounted) return;
     final previousStock = product.stock;
-    product.stock += delta;
-    await product.save();
+    // Rounded so repeated adjustments don't leave values like 2.5999999.
+    product.stock = double.parse((product.stock + delta).toStringAsFixed(3));
 
     final settings = Db.settings;
     final history = (settings
@@ -770,13 +780,17 @@ class _ProductsTabState extends State<ProductsTab> {
     if (history.length > 500) {
       history.removeRange(0, history.length - 500);
     }
-    await settings.put('inventory_adjustments', history);
+    // The new stock and its history entry are saved together.
+    await Db.transaction(() async {
+      await product.save();
+      await settings.put('inventory_adjustments', history);
+    });
     if (!mounted) return;
     setState(() {});
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
           content: Text(
-              'Stock updated for ${product.name}. New stock: ${product.stock} ${product.unit.name}.')),
+              'Stock updated for ${product.name}. New stock: ${_qty(product.stock)} ${product.unit.name}.')),
     );
   }
 

@@ -447,34 +447,33 @@ class _AddEmployeeScreenState extends State<AddEmployeeScreen> {
   }
 
   Future<void> _addEmployee() async {
-    if (!_formKey.currentState!.validate()) return;
+    if (_isLoading || !_formKey.currentState!.validate()) return;
+
+    final wage = double.tryParse(_wageController.text.trim());
+    if (wage == null || wage <= 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Enter a wage greater than 0.')),
+      );
+      return;
+    }
 
     setState(() => _isLoading = true);
+    try {
+      final employee = Employee(
+        id: const Uuid().v4(),
+        name: _nameController.text.trim(),
+        type: _employeeType == 'Daily Wage' ? 'daily' : 'monthly',
+        wage: wage,
+      );
+      await Db.employees.put(employee.id, employee);
 
-    // Simulate loading delay for better UX
-    await Future.delayed(const Duration(milliseconds: 500));
-
-    final id = const Uuid().v4();
-    final employee = Employee(
-      id: id,
-      name: _nameController.text.trim(),
-      type: _employeeType == 'Daily Wage' ? 'daily' : 'monthly',
-      wage: double.tryParse(_wageController.text.trim()) ?? 0,
-    );
-
-    final box = Db.employees;
-    await box.put(employee.id, employee);
-
-    // Clear form and reset state
-    _nameController.clear();
-    _wageController.clear();
-    setState(() {
-      _employeeType = 'Daily Wage';
-      _isLoading = false;
-    });
-
-    // Show success message
-    if (mounted) {
+      if (!mounted) return;
+      _nameController.clear();
+      _wageController.clear();
+      setState(() {
+        _employeeType = 'Daily Wage';
+        _isLoading = false;
+      });
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('Employee "${employee.name}" added successfully!'),
@@ -483,6 +482,12 @@ class _AddEmployeeScreenState extends State<AddEmployeeScreen> {
           shape:
               RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
         ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isLoading = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not add the employee: $e')),
       );
     }
   }
@@ -650,7 +655,16 @@ class _EditEmployeeScreenState extends State<EditEmployeeScreen> {
       ..name = _nameController.text.trim()
       ..type = _employeeType == 'Daily Wage' ? 'daily' : 'monthly'
       ..wage = wage;
-    await employee.save();
+    try {
+      await employee.save();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not save the employee: $e')),
+      );
+      return;
+    }
 
     if (mounted) Navigator.of(context).pop(true);
   }

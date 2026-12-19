@@ -55,7 +55,7 @@ class _PayrollReportScreenState extends State<PayrollReportScreen>
           if (_tab.index == 0) {
             // Daily
             rangeStart = DateTime(now.year, now.month, now.day);
-            rangeEnd = rangeStart.add(const Duration(days: 1));
+            rangeEnd = DateTime(rangeStart.year, rangeStart.month, rangeStart.day + 1);
           } else if (_tab.index == 1) {
             // Monthly
             rangeStart = DateTime(now.year, now.month, 1);

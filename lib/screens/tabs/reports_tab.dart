@@ -29,14 +29,13 @@ class _ReportsTabState extends State<ReportsTab>
   @override
   void initState() {
     super.initState();
-    _tab = TabController(length: 3, vsync: this);
+    _isAdmin = context.read<AuthService>().isAdmin;
+    // Workers only get the Daily tab; the controller length must match the
+    // number of tabs or the TabBar asserts and the screen crashes.
+    _tab = TabController(length: _isAdmin ? 3 : 1, vsync: this);
     _tab.addListener(() {
       if (mounted) setState(() {});
     });
-    _isAdmin = context.read<AuthService>().isAdmin;
-    if (!_isAdmin) {
-      _tab.index = 0;
-    }
   }
 
   @override
@@ -59,6 +58,7 @@ class _ReportsTabState extends State<ReportsTab>
   }
 
   void _updateCurrentAnchor(DateTime newValue) {
+    if (!mounted) return;
     switch (_tab.index) {
       case 0:
         setState(() => _dailyAnchor = newValue);
@@ -106,6 +106,18 @@ class _ReportsTabState extends State<ReportsTab>
 
   @override
   Widget build(BuildContext context) {
+    // Rebuild when sales or expenses change (the desktop layout keeps this
+    // tab alive, so it would otherwise show stale numbers).
+    return ListenableBuilder(
+      listenable: Listenable.merge([
+        Db.sales.listenable(),
+        Db.expenses.listenable(),
+      ]),
+      builder: (context, _) => _buildContent(context),
+    );
+  }
+
+  Widget _buildContent(BuildContext context) {
     final theme = Theme.of(context);
     final sales = Db.sales.values.toList();
     final expenses = Db.expenses.values.toList();
@@ -487,7 +499,7 @@ class _ReportsTabState extends State<ReportsTab>
           _card('Total Invoices', '${daySales.length}',
               Icons.receipt_long_outlined),
           if (daySales.isNotEmpty) ...[
-            _sectionHeader('Today\'s Transactions'),
+            _sectionHeader('Transactions'),
             ...daySales.map((sale) => Container(
                   margin: const EdgeInsets.only(bottom: 8),
                   decoration: BoxDecoration(
@@ -1012,7 +1024,7 @@ class _ReportsTabState extends State<ReportsTab>
 
   DateTime _previous(DateTime d) {
     if (_tab.index == 0) {
-      return d.subtract(const Duration(days: 1));
+      return DateTime(d.year, d.month, d.day - 1);
     } else if (_tab.index == 1) {
       final y = d.year;
       final m = d.month == 1 ? 12 : d.month - 1;
@@ -1025,7 +1037,7 @@ class _ReportsTabState extends State<ReportsTab>
 
   DateTime _next(DateTime d) {
     if (_tab.index == 0) {
-      return d.add(const Duration(days: 1));
+      return DateTime(d.year, d.month, d.day + 1);
     } else if (_tab.index == 1) {
       final y = d.year;
       final m = d.month == 12 ? 1 : d.month + 1;

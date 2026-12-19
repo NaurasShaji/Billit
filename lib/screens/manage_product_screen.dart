@@ -122,6 +122,23 @@ class _ManageProductScreenState extends State<ManageProductScreen> {
       return;
     }
 
+    final sellingPrice = double.tryParse(_sellingPriceController.text.trim());
+    final costPrice = double.tryParse(_costPriceController.text.trim());
+    final stockValue = double.tryParse(_stockController.text.trim());
+    if (sellingPrice == null ||
+        costPrice == null ||
+        stockValue == null ||
+        sellingPrice < 0 ||
+        costPrice < 0 ||
+        stockValue < 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+            content: Text(
+                'Selling price, cost price and stock must be numbers of 0 or more.')),
+      );
+      return;
+    }
+
     setState(() => _isLoading = true);
 
     try {
@@ -139,9 +156,16 @@ class _ManageProductScreenState extends State<ManageProductScreen> {
         );
         return;
       }
-      final product = widget.product ?? Product()
-        ..id = widget.product?.id ?? const Uuid().v4()
-        ..active = true;
+      // (A cascade after `??` would apply to the existing product too and
+      // re-activate it on every edit, so only a new product is initialised.)
+      final Product product;
+      if (widget.product != null) {
+        product = widget.product!;
+      } else {
+        product = Product()
+          ..id = const Uuid().v4()
+          ..active = true;
+      }
 
       product
         ..name = _nameController.text
@@ -262,6 +286,7 @@ class _ManageProductScreenState extends State<ManageProductScreen> {
 
     if (confirm) {
       await widget.product!.delete();
+      if (!mounted) return;
       Navigator.of(context).pop();
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -478,7 +503,9 @@ class _ManageProductScreenState extends State<ManageProductScreen> {
                           prefixIcon: const Icon(Icons.percent),
                         ),
                         validator: (value) {
-                          final rate = double.tryParse(value?.trim() ?? '');
+                          final text = value?.trim() ?? '';
+                          if (text.isEmpty) return null;
+                          final rate = double.tryParse(text);
                           if (rate == null || rate < 0 || rate > 100) {
                             return 'Enter a rate from 0 to 100';
                           }

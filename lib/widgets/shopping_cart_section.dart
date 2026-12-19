@@ -25,7 +25,7 @@ class ShoppingCartSection extends StatelessWidget {
     required this.onRemoveCartItem,
   });
 
-  int get itemCount => items.fold(0, (sum, item) => sum + item.qty.toInt());
+  int get itemCount => items.length;
 
   @override
   Widget build(BuildContext context) {
@@ -91,6 +91,7 @@ class ShoppingCartSection extends StatelessWidget {
         ),
       );
 
+      if (!context.mounted) return;
       if (selectedProduct != null) {
         onAddProduct(selectedProduct);
       }
@@ -395,8 +396,9 @@ class _CartItemWidget extends StatelessWidget {
                   quantity: item.qty,
                   unit: product.unit,
                   onQuantityChanged: (newQty) {
-                    if (newQty > item.qty &&
-                        availableStock - (newQty - item.qty) < 0) {
+                    // Stock is only deducted at checkout, so the whole cart
+                    // quantity must not exceed what is on the shelf.
+                    if (newQty > item.qty && newQty > availableStock) {
                       return;
                     }
                     onUpdate(

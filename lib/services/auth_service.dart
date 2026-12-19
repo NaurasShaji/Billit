@@ -4,7 +4,22 @@ import '../data/database.dart';
 
 class AuthService extends ChangeNotifier {
   User? currentUser;
-  static const String _sessionBoxName = 'session';
+
+  // Simple in-memory brute-force protection for the password prompts.
+  int _loginFailures = 0;
+  DateTime? _loginLockedUntil;
+  int _resetFailures = 0;
+  DateTime? _resetLockedUntil;
+  static const int _maxAttempts = 5;
+
+  /// Seconds left before sign-in can be tried again (0 when not locked).
+  int get loginLockSeconds => _secondsLeft(_loginLockedUntil);
+
+  static int _secondsLeft(DateTime? until) {
+    if (until == null) return 0;
+    final left = until.difference(DateTime.now()).inSeconds + 1;
+    return left > 0 ? left : 0;
+  }
   static const String _sessionUserIdKey = 'user_id';
 
   Future<void> ensureSeedUsers() async {
@@ -15,7 +30,7 @@ class AuthService extends ChangeNotifier {
       final admin = User()
         ..id = 'admin'
         ..username = 'admin'
-        ..password = User.hash('admin123')
+        ..password = User.hashPassword('admin123')
         ..userType = UserType.admin
         ..securityAnswer = 'Buddy';
       await usersBox.put(admin.id, admin);
@@ -26,9 +41,21 @@ class AuthService extends ChangeNotifier {
       final worker = User()
         ..id = 'worker'
         ..username = 'worker'
-        ..password = User.hash('worker123')
+        ..password = User.hashPassword('worker123')
         ..userType = UserType.worker;
       await usersBox.put(worker.id, worker);
+    }
+  }
+
+  /// Re-saves a password kept in the old weak format using salted SHA-256,
+  /// right after the user proved they know it.
+  Future<void> _upgradeLegacyHash(User user, String password) async {
+    if (!User.isLegacyHash(user.password)) return;
+    try {
+      user.password = User.hashPassword(password);
+      await user.save();
+    } catch (_) {
+      // Signing in must not fail because the upgrade could not be saved.
     }
   }
 
@@ -53,7 +80,8 @@ class AuthService extends ChangeNotifier {
             u.username == username &&
             (userType == null || u.userType == userType),
       );
-      if (user.password == User.hash(password)) {
+      if (User.verifyPassword(password, user.password)) {
+        await _upgradeLegacyHash(user, password);
         currentUser = user;
         final session = Db.session;
         await session.put(_sessionUserIdKey, user.id);
@@ -72,11 +100,20 @@ class AuthService extends ChangeNotifier {
   Future<bool> loginAsRole(String password,
       {required UserType userType}) async {
     try {
+      if (loginLockSeconds > 0) return false;
       final user = Db.users.values.firstWhere(
         (candidate) => candidate.userType == userType,
       );
-      if (user.password != User.hash(password)) return false;
+      if (!User.verifyPassword(password, user.password)) {
+        if (++_loginFailures >= _maxAttempts) {
+          _loginFailures = 0;
+          _loginLockedUntil = DateTime.now().add(const Duration(seconds: 30));
+        }
+        return false;
+      }
+      _loginFailures = 0;
 
+      await _upgradeLegacyHash(user, password);
       currentUser = user;
       await Db.session.put(_sessionUserIdKey, user.id);
       notifyListeners();
@@ -133,13 +170,13 @@ class AuthService extends ChangeNotifier {
         throw Exception(
             'Current password is required when changing your own password');
       }
-      if (user.password != User.hash(currentPassword)) {
+      if (!User.verifyPassword(currentPassword, user.password)) {
         throw Exception('Incorrect current password');
       }
     }
     // For changing other users' passwords, no current password needed
 
-    user.password = User.hash(newPassword);
+    user.password = User.hashPassword(newPassword);
     await user.save();
 
     // If changing own password, update currentUser in session
@@ -176,7 +213,7 @@ class AuthService extends ChangeNotifier {
     if (!isAdmin || currentUser == null) {
       throw Exception('Only the signed-in administrator can update this setting');
     }
-    if (currentUser!.password != User.hash(currentPassword)) {
+    if (!User.verifyPassword(currentPassword, currentUser!.password)) {
       throw Exception('Current password is incorrect');
     }
     if (question.trim().isEmpty || answer.trim().isEmpty) {
@@ -199,16 +236,28 @@ class AuthService extends ChangeNotifier {
 
     final usersBox = Db.users;
 
+    final locked = _secondsLeft(_resetLockedUntil);
+    if (locked > 0) {
+      throw Exception('Too many wrong answers. Try again in $locked seconds.');
+    }
+
     // Find the admin user by security answer
-    final adminUser = usersBox.values.firstWhere(
-      (u) =>
-          u.userType == UserType.admin &&
-          u.securityAnswer.toLowerCase() == securityAnswer.toLowerCase(),
-      orElse: () => throw Exception('Incorrect answer to security question'),
-    );
+    final answer = securityAnswer.trim().toLowerCase();
+    final matches = usersBox.values.where((u) =>
+        u.userType == UserType.admin &&
+        u.securityAnswer.trim().toLowerCase() == answer);
+    if (answer.isEmpty || matches.isEmpty) {
+      if (++_resetFailures >= _maxAttempts) {
+        _resetFailures = 0;
+        _resetLockedUntil = DateTime.now().add(const Duration(minutes: 5));
+      }
+      throw Exception('Incorrect answer to security question');
+    }
+    _resetFailures = 0;
+    final adminUser = matches.first;
 
     // Update the password
-    adminUser.password = User.hash(newPassword);
+    adminUser.password = User.hashPassword(newPassword);
     await adminUser.save();
 
     // If this is the current user, update the session

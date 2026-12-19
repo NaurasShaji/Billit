@@ -202,7 +202,7 @@ class ThermalPreviewDialog extends StatelessWidget {
     'unit': item.unitLabel,
     'rate': _money(item.sellingPrice),
     'discount': '-',
-    'gst_rate': sale.gstEnabled ? '${(item.gstRate ?? 0).toStringAsFixed(0)}%' : '-',
+    'gst_rate': sale.gstEnabled ? '${_pct(item.gstRate ?? 0)}%' : '-',
     'tax': sale.gstEnabled ? _money(item.cgstAmount + item.sgstAmount + item.igstAmount) : '-',
     'amount': _money(item.subtotal),
   };
@@ -300,6 +300,15 @@ class ThermalPreviewDialog extends StatelessWidget {
   }
 
   String _money(double value) => 'Rs.${value.toStringAsFixed(2)}';
+
+  String _pct(double value) {
+    if (!value.isFinite) return '0';
+    if (value == value.roundToDouble()) return value.round().toString();
+    return value
+        .toStringAsFixed(2)
+        .replaceFirst(RegExp(r'0+$'), '')
+        .replaceFirst(RegExp(r'\.$'), '');
+  }
 }
 
 Future<bool?> showThermalPreviewDialog(BuildContext context, Sale sale) {

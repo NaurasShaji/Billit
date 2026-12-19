@@ -140,6 +140,36 @@ class InvoiceTemplateService {
     await Db.settings.put(storageKey, all);
   }
 
+  /// Applies one accent colour to every saved template (all paper sizes and
+  /// named templates). The invoice PDF reads its colour from the template, so
+  /// this is what makes the colour chosen in Invoice Settings take effect.
+  static Future<void> setAccentEverywhere(String accent) async {
+    final all = loadAll();
+    for (final size in paperSizes) {
+      final t = Map<String, dynamic>.from(all[size] as Map);
+      t['accent'] = accent;
+      all[size] = t;
+    }
+    await Db.settings.put(storageKey, all);
+
+    final raw = Db.settings.get(namedStorageKey);
+    if (raw is Map) {
+      final named = <String, dynamic>{};
+      for (final sizeEntry in raw.entries) {
+        final bySize = sizeEntry.value;
+        if (bySize is! Map) continue;
+        named[sizeEntry.key.toString()] = {
+          for (final e in bySize.entries)
+            e.key.toString(): {
+              ...Map<String, dynamic>.from(e.value as Map),
+              'accent': accent,
+            },
+        };
+      }
+      await Db.settings.put(namedStorageKey, named);
+    }
+  }
+
   static Future<void> select(String size) async {
     if (paperSizes.contains(size)) {
       await Db.settings.put(selectedPaperKey, size);

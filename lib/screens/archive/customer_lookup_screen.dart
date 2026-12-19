@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../../models/models.dart';
@@ -19,6 +21,7 @@ class _CustomerLookupScreenState extends State<CustomerLookupScreen>
   List<Sale> _customerInvoices = [];
   List<Customer> _foundCustomers = [];
   bool _isLoading = false;
+  Timer? _debounce;
 
   // Initialize as nullable and check before use
   AnimationController? _animationController;
@@ -50,6 +53,7 @@ class _CustomerLookupScreenState extends State<CustomerLookupScreen>
 
   @override
   void dispose() {
+    _debounce?.cancel();
     _searchController.removeListener(_onSearchChanged);
     _searchController.dispose();
     _searchFocusNode.dispose();
@@ -62,8 +66,9 @@ class _CustomerLookupScreenState extends State<CustomerLookupScreen>
       _isLoading = true;
     });
 
-    // Add a small delay to debounce the search
-    Future.delayed(const Duration(milliseconds: 300), () {
+    // Wait for a pause in typing; only the latest keystroke searches.
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 300), () {
       if (mounted) {
         _searchCustomers(_searchController.text);
         setState(() {

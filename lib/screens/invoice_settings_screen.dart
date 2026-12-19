@@ -4,6 +4,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'package:intl/intl.dart';
+import '../services/invoice_template_service.dart';
 import '../services/whatsapp_service.dart';
 import '../widgets/whatsapp_icon.dart';
 import '../widgets/responsive_page.dart';
@@ -301,6 +302,9 @@ class _InvoiceSettingsScreenState extends State<InvoiceSettingsScreen> {
       return;
     }
 
+    try {
+    final previousAccent =
+        _settings.get('invoice_accent', defaultValue: 'blue').toString();
     await _settings.putAll({
       'app_name': _appName.text.trim(),
       'invoice_accent': _invoiceAccent,
@@ -322,6 +326,11 @@ class _InvoiceSettingsScreenState extends State<InvoiceSettingsScreen> {
           : _invoicePrefix.text.trim().toUpperCase(),
       'next_invoice_number': nextInvoiceNumber,
     });
+    // The invoice PDF takes its colour from the invoice templates, so a
+    // changed accent has to be applied to them as well.
+    if (previousAccent != _invoiceAccent) {
+      await InvoiceTemplateService.setAccentEverywhere(_invoiceAccent);
+    }
     await _saveImage('app_logo_base64', _appLogoBytes, _clearAppLogo);
     await _saveImage(
         'business_logo_base64', _invoiceLogoBytes, _clearInvoiceLogo);
@@ -349,6 +358,14 @@ class _InvoiceSettingsScreenState extends State<InvoiceSettingsScreen> {
       _printLogo80Bytes = null;
     }
     await _saveImage('payment_qr_base64', _paymentQrBytes, _clearPaymentQr);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not save settings: $e')),
+      );
+      return;
+    }
 
     if (!mounted) return;
     setState(() { _saving = false; _dirty = false; });

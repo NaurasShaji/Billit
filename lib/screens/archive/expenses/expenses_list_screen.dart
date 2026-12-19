@@ -177,7 +177,7 @@ class _ExpensesListScreenState extends State<ExpensesListScreen> {
       lastDate: DateTime(now.year + 1, 12, 31),
       initialDateRange: _custom,
     );
-    if (picked != null) {
+    if (picked != null && mounted) {
       setState(() {
         _custom = picked;
         _period = ExpensePeriod.custom;

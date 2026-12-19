@@ -6,6 +6,7 @@ import '../archive/expenses/expenses_list_screen.dart';
 import '../archive/payroll/add_employee_screen.dart';
 import '../archive/payroll/daily_wage_screen.dart';
 import '../archive/payroll/monthly_salary_screen.dart';
+import '../archive/payroll/payroll_report_screen.dart';
 import '../archive/backup_restore_screen.dart';
 import '../archive/customer_lookup_screen.dart';
 import '../archive/bulk_product_import_screen.dart';
@@ -61,6 +62,12 @@ class ArchiveTab extends StatelessWidget {
               title: 'Pay Monthly Salary',
               subtitle: 'Process monthly salary payments',
               builder: (_) => const MonthlySalaryScreen(),
+            ),
+            ArchiveCategoryItem(
+              icon: Icons.summarize_outlined,
+              title: 'Payroll Report',
+              subtitle: 'Salaries and wages paid, by day, month or year',
+              builder: (_) => const PayrollReportScreen(),
             ),
           ],
         ),

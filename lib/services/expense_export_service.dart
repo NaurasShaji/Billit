@@ -1,13 +1,13 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:file_picker/file_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:share_plus/share_plus.dart';
 
 import 'expense_logic.dart';
+import '../utils/file_save.dart';
 
 /// Builds CSV / PDF files for a list of expenses and saves or shares them.
 class ExpenseExportService {
@@ -153,10 +153,10 @@ class ExpenseExportService {
 
   /// Lets the user pick where to save. Returns false if they cancelled.
   static Future<bool> save(String filename, List<int> bytes) async {
-    final path = await FilePicker.platform.saveFile(
+    final path = await saveBytesWithPicker(
       dialogTitle: 'Save export',
       fileName: filename,
-      bytes: Uint8List.fromList(bytes),
+      bytes: bytes,
     );
     return path != null;
   }

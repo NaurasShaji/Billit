@@ -1,14 +1,15 @@
+import '../../utils/file_save.dart';
 import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
-import 'package:file_picker/file_picker.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:intl/intl.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
 import '../../models/models.dart';
+import '../../services/expense_logic.dart';
 import '../../data/database.dart';
 
 class GstExportsScreen extends StatefulWidget {
@@ -59,7 +60,7 @@ class _GstExportsScreenState extends State<GstExportsScreen> {
     final startDate = _dateOnly(_statementStart);
     final endDate =
         _dateOnly(_singleDayStatement ? _statementStart : _statementEnd);
-    final endExclusive = endDate.add(const Duration(days: 1));
+    final endExclusive = DateTime(endDate.year, endDate.month, endDate.day + 1);
     final sales = Db.sales.values.where((sale) {
       final date = sale.date.toLocal();
       return !date.isBefore(startDate) && date.isBefore(endExclusive);
@@ -191,7 +192,7 @@ class _GstExportsScreenState extends State<GstExportsScreen> {
     final start = _dateOnly(_statementStart);
     final end =
         _dateOnly(_singleDayStatement ? _statementStart : _statementEnd);
-    final endExclusive = end.add(const Duration(days: 1));
+    final endExclusive = DateTime(end.year, end.month, end.day + 1);
     final sales = Db.sales.values.where((sale) {
       final date = sale.date.toLocal();
       return !date.isBefore(start) && date.isBefore(endExclusive);
@@ -311,16 +312,14 @@ class _GstExportsScreenState extends State<GstExportsScreen> {
     );
   }
 
-  String _csvCell(Object? value) {
-    final text = (value ?? '').toString().replaceAll('"', '""');
-    return '"$text"';
-  }
+  String _csvCell(Object? value) =>
+      ExpenseLogic.csvCell(value, text: value is! num);
 
   Future<void> _downloadFile(String filename, List<int> bytes) async {
-    final savedPath = await FilePicker.platform.saveFile(
+    final savedPath = await saveBytesWithPicker(
       dialogTitle: 'Save export',
       fileName: filename,
-      bytes: Uint8List.fromList(bytes),
+      bytes: bytes,
     );
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(

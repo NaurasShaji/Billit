@@ -48,7 +48,10 @@ class _BillingTabState extends State<BillingTab> with TickerProviderStateMixin {
   // Add these getters that delegate to CartService
   List<SaleItem> get items => _cartService.items;
   PaymentMethod get _method => _cartService.paymentMethod;
-  double get _discount => _cartService.discount;
+  // Never more than the current subtotal, even if items were removed after
+  // the discount was typed.
+  double get _discount =>
+      _cartService.discount.clamp(0.0, _subtotal).toDouble();
   double get total => _cartService.total;
   double get cost => _cartService.cost;
   double get profit => _cartService.profit;
@@ -101,7 +104,7 @@ class _BillingTabState extends State<BillingTab> with TickerProviderStateMixin {
     final rate = _lineGstRate(item);
     final taxable = _lineTaxableAmount(item);
     return _gstInclusive
-        ? _lineGrossAfterDiscount(item) - taxable
+        ? _money(_lineGrossAfterDiscount(item) - taxable)
         : _money(taxable * rate / 100.0);
   }
 
@@ -505,7 +508,7 @@ class _BillingTabState extends State<BillingTab> with TickerProviderStateMixin {
 
   Future<void> _printSale(Sale sale) async {
     final printOption = await showPrintOptionDialog(context, sale);
-    if (printOption != null) {
+    if (printOption != null && mounted) {
       await _handlePrintInvoice(sale, printOption);
     }
   }
@@ -1498,6 +1501,24 @@ class _BillingTabState extends State<BillingTab> with TickerProviderStateMixin {
 
     try {
       final productsBox = Db.products;
+
+      // Refuse to sell more than is in stock, or lines with no quantity.
+      final needed = <String, double>{};
+      for (final item in items) {
+        if (item.qty <= 0) {
+          throw Exception(
+              '"${item.productName}" has no quantity. Set a quantity or remove it.');
+        }
+        needed[item.productId] = (needed[item.productId] ?? 0) + item.qty;
+      }
+      for (final entry in needed.entries) {
+        final p = productsBox.get(entry.key);
+        if (p != null && p.stock < entry.value) {
+          throw Exception(
+              'Only ${p.stock} ${p.unit.name} of "${p.name}" in stock, but ${entry.value} in the cart.');
+        }
+      }
+
       for (final item in items) {
         final product = productsBox.get(item.productId);
         final taxable = _lineTaxableAmount(item);
@@ -1518,13 +1539,18 @@ class _BillingTabState extends State<BillingTab> with TickerProviderStateMixin {
           .trim()
           .toUpperCase();
       final safePrefix = prefix.isEmpty ? 'INV' : prefix;
-      final nextNumber =
+      var nextNumber =
           (invoiceSettings.get('next_invoice_number', defaultValue: 1) as num)
               .toInt();
       final datePart = DateFormat('yyyyMM').format(DateTime.now());
-      final id =
-          '$safePrefix-$datePart-${nextNumber.toString().padLeft(5, "0")}';
-      await invoiceSettings.put('next_invoice_number', nextNumber + 1);
+      String invoiceIdFor(int n) =>
+          '$safePrefix-$datePart-${n.toString().padLeft(5, "0")}';
+      // Never reuse an id: saving over an existing id would silently replace
+      // that earlier sale (for example after the counter was edited).
+      while (salesBox.get(invoiceIdFor(nextNumber)) != null) {
+        nextNumber++;
+      }
+      final id = invoiceIdFor(nextNumber);
 
       final sale = Sale()
         ..id = id
@@ -1548,27 +1574,36 @@ class _BillingTabState extends State<BillingTab> with TickerProviderStateMixin {
         ..gstInclusive = _applyGst && _gstInclusive
         ..userId = context.read<AuthService>().currentUser?.id ?? '';
 
-      await salesBox.put(sale.id, sale);
-
-      // Update product stock
-      for (final item in items) {
-        final product = productsBox.get(item.productId);
-        if (product != null) {
-          product.stock = (product.stock - item.qty).clamp(0, double.infinity);
-          await product.save();
+      // The invoice number, the sale and the stock changes are saved together:
+      // if any step fails none of them is kept, so a sale can never exist
+      // without its stock being reduced (or the other way round).
+      final soldItems = List<SaleItem>.of(items);
+      await Db.transaction(() async {
+        await invoiceSettings.put('next_invoice_number', nextNumber + 1);
+        await salesBox.put(sale.id, sale);
+        for (final item in soldItems) {
+          final product = productsBox.get(item.productId);
+          if (product != null) {
+            product.stock =
+                (product.stock - item.qty).clamp(0, double.infinity);
+            await product.save();
+          }
         }
-      }
+      });
 
       // Show print option selection dialog
       if (mounted) {
         Navigator.of(context).pop(); // Close loading dialog
         final printOption = await showPrintOptionDialog(context, sale);
 
-        if (printOption != null) {
+        if (printOption != null && mounted) {
           await _handlePrintInvoice(sale, printOption);
         }
 
+        // The sale is already saved, so the cart is cleared even if the
+        // screen was closed while the print dialog was open.
         _cartService.clearCart();
+        if (!mounted) return;
         _customerName.clear();
         _customerPhone.clear();
         _discountController.clear();
@@ -1732,17 +1767,18 @@ class _BillingTabState extends State<BillingTab> with TickerProviderStateMixin {
     final salesBox = Db.sales;
     final productsBox = Db.products;
 
-    // Remove the sale from the database
-    await salesBox.delete(sale.id);
-
-    // Update product stocks
-    for (final item in sale.items) {
-      final product = productsBox.get(item.productId);
-      if (product != null) {
-        product.stock = (product.stock + item.qty).clamp(0, double.infinity);
-        await product.save();
+    // Removing the invoice and returning its items to stock happen together.
+    await Db.transaction(() async {
+      await salesBox.delete(sale.id);
+      for (final item in sale.items) {
+        final product = productsBox.get(item.productId);
+        if (product != null) {
+          product.stock = (product.stock + item.qty).clamp(0, double.infinity);
+          await product.save();
+        }
       }
-    }
+    });
+    if (!mounted) return;
 
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(

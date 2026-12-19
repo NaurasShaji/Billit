@@ -313,7 +313,17 @@ class _LoginScreenState extends State<LoginScreen>
   }
 
   void _showForgotPasswordDialog() {
-    final securityQuestion = Provider.of<AuthService>(context, listen: false).getAdminSecurityQuestion();
+    final String securityQuestion;
+    try {
+      securityQuestion =
+          Provider.of<AuthService>(context, listen: false)
+              .getAdminSecurityQuestion();
+    } catch (e) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Cannot reset the password: $e')),
+      );
+      return;
+    }
     final securityAnswerController = TextEditingController();
     final newPasswordController = TextEditingController();
     final confirmPasswordController = TextEditingController();
@@ -658,13 +668,18 @@ class _LoginScreenState extends State<LoginScreen>
     setState(() => _loading = false);
 
     if (!success && mounted) {
+      final lock = auth.loginLockSeconds;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: const Row(
+          content: Row(
             children: [
-              Icon(Icons.error_outline, color: Colors.white),
-              SizedBox(width: 8),
-              Text('Invalid username or password'),
+              const Icon(Icons.error_outline, color: Colors.white),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(lock > 0
+                    ? 'Too many attempts. Try again in $lock seconds.'
+                    : 'Incorrect password'),
+              ),
             ],
           ),
           backgroundColor: Colors.red[600],

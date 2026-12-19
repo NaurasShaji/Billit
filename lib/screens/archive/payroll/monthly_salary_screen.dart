@@ -149,7 +149,7 @@ class MonthlySalaryScreen extends StatelessWidget {
                               Expanded(
                                 child: _buildSummaryItem(
                                   'Paid This Month',
-                                  '${monthPayments.length}',
+                                  '${monthlyEmployees.where((e) => monthPayments.any((ex) => ex.description == 'Monthly salary paid to ${e.name}')).length}',
                                   Icons.check_circle_outlined,
                                   Colors.green,
                                 ),
@@ -170,8 +170,11 @@ class MonthlySalaryScreen extends StatelessWidget {
                         final e = monthlyEmployees[index];
                         final controller = TextEditingController(
                             text: e.wage.toStringAsFixed(2));
-                        final isPaidThisMonth = monthPayments
-                            .any((ex) => ex.description.contains(e.name));
+                        // Exact text match: a plain "contains" marked "Ann" as
+                        // paid whenever "Joanna" had been paid.
+                        final isPaidThisMonth = monthPayments.any((ex) =>
+                            ex.description ==
+                            'Monthly salary paid to ${e.name}');
 
                         return Container(
                           margin: const EdgeInsets.only(bottom: 12),

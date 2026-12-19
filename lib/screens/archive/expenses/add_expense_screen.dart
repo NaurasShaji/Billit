@@ -504,38 +504,36 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
   }
 
   Future<void> _saveExpense() async {
-    if (_formKey.currentState!.validate()) {
-      setState(() => _isLoading = true);
+    if (_isLoading || !_formKey.currentState!.validate()) return;
+    setState(() => _isLoading = true);
 
-      await Future.delayed(
-          const Duration(milliseconds: 500)); // Simulate loading
-
-      final id = const Uuid().v4();
+    try {
       final expense = Expense(
-        id: id,
+        id: const Uuid().v4(),
         date: DateTime.now(),
         category: _selectedCategory!,
         amount: double.tryParse(_amountController.text.trim()) ?? 0,
         description: _descriptionController.text.trim(),
       );
+      await Db.expenses.put(expense.id, expense);
 
-      final box = Db.expenses;
-      await box.put(expense.id, expense);
-
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: const Text('Expense saved successfully!'),
+          backgroundColor: Colors.green.shade600,
+          behavior: SnackBarBehavior.floating,
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        ),
+      );
+      Navigator.pop(context, true);
+    } catch (e) {
+      if (!mounted) return;
       setState(() => _isLoading = false);
-
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: const Text('Expense saved successfully!'),
-            backgroundColor: Colors.green.shade600,
-            behavior: SnackBarBehavior.floating,
-            shape:
-                RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-          ),
-        );
-        Navigator.pop(context, true);
-      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not save the expense: $e')),
+      );
     }
   }
 

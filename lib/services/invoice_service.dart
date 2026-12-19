@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:print_bluetooth_thermal/print_bluetooth_thermal.dart';
 import '../models/models.dart';
 import './pdf_service.dart';
@@ -6,14 +7,13 @@ import './invoice_template_service.dart';
 
 class InvoiceService {
   final ThermalPrinterService _thermalPrinter = ThermalPrinterService();
-  final PdfService _pdfService = PdfService();
 
   // Check if thermal printer is connected
   Future<bool> isThermalPrinterConnected() async {
     try {
       return await _thermalPrinter.isConnected;
     } catch (e) {
-      print('Error checking printer connection: $e');
+      debugPrint('Error checking printer connection: $e');
       return false;
     }
   }
@@ -23,7 +23,7 @@ class InvoiceService {
     try {
       return await _thermalPrinter.getBondedDevices();
     } catch (e) {
-      print('Error getting printers: $e');
+      debugPrint('Error getting printers: $e');
       return [];
     }
   }

@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show debugPrint;
+
 import 'package:billit/models/sale.dart';
 import 'package:billit/models/product.dart';
 import 'package:intl/intl.dart';
@@ -24,12 +26,27 @@ class ThermalPrinterService {
     return img.copyResize(source, width: maxWidth);
   }
 
-  static String _formatRupees(double value) {
-    return 'Rs.${value.truncate()}';
+  /// 5 -> "5", 2.5 -> "2.5" (a rate such as 2.5% must not print as 3%).
+  static String _formatPercent(double value) {
+    if (!value.isFinite) return '0';
+    if (value == value.roundToDouble()) return value.round().toString();
+    return value
+        .toStringAsFixed(2)
+        .replaceFirst(RegExp(r'0+$'), '')
+        .replaceFirst(RegExp(r'\.$'), '');
   }
 
-  static List<int> _totalLineBytes(String totalAmount) {
-    const lineWidth = 48;
+  /// Whole rupees print without decimals; anything else keeps its paise so
+  /// the receipt matches the saved invoice and its tax lines add up.
+  static String _formatRupees(double value) {
+    if (!value.isFinite) return 'Rs.0';
+    final rounded = (value * 100).round() / 100;
+    return rounded == rounded.roundToDouble()
+        ? 'Rs.${rounded.round()}'
+        : 'Rs.${rounded.toStringAsFixed(2)}';
+  }
+
+  static List<int> _totalLineBytes(String totalAmount, int lineWidth) {
     const totalLabel = 'TOTAL:';
     final enlargedAmountFits =
         totalLabel.length + (totalAmount.length * 2) <= lineWidth;
@@ -62,7 +79,7 @@ class ThermalPrinterService {
       final devices = await PrintBluetoothThermal.pairedBluetooths;
       return devices;
     } catch (e) {
-      print('Error getting bonded devices: $e');
+      debugPrint('Error getting bonded devices: $e');
       return [];
     }
   }
@@ -76,14 +93,14 @@ class ThermalPrinterService {
       Permission.location,
     ].request();
 
-    print("Permission statuses: $statuses");
+    debugPrint("Permission statuses: $statuses");
   }
 
   Future<void> connect(BluetoothInfo device) async {
     try {
       await PrintBluetoothThermal.connect(macPrinterAddress: device.macAdress);
     } catch (e) {
-      print('Connection error: $e');
+      debugPrint('Connection error: $e');
       rethrow;
     }
   }
@@ -92,7 +109,7 @@ class ThermalPrinterService {
     try {
       await PrintBluetoothThermal.disconnect;
     } catch (e) {
-      print('Error disconnecting printer: $e');
+      debugPrint('Error disconnecting printer: $e');
     }
   }
 
@@ -101,7 +118,7 @@ class ThermalPrinterService {
       final result = await PrintBluetoothThermal.connectionStatus;
       return result;
     } catch (e) {
-      print('Error checking printer connection: $e');
+      debugPrint('Error checking printer connection: $e');
       return false;
     }
   }
@@ -116,7 +133,7 @@ class ThermalPrinterService {
       }
       return await _attemptPrintToPairedDevice(sale);
     } catch (e) {
-      print('Printing error: $e');
+      debugPrint('Printing error: $e');
       return false;
     }
   }
@@ -177,7 +194,7 @@ class ThermalPrinterService {
   Future<void> savePrinter(String macAddress) async {
     final box = Db.deviceSettings;
     await box.put(_printerMacKey, macAddress);
-    print('Saved printer MAC: $macAddress');
+    debugPrint('Saved printer MAC: $macAddress');
   }
 
   Future<String?> getSavedPrinter() async {
@@ -191,18 +208,18 @@ class ThermalPrinterService {
       final devices = await getBondedDevices();
 
       if (devices.isEmpty) {
-        print('No paired thermal printers found');
+        debugPrint('No paired thermal printers found');
         return false;
       }
 
-      print('Found ${devices.length} paired devices:');
+      debugPrint('Found ${devices.length} paired devices:');
       for (var d in devices) {
-        print('- ${d.name} (${d.macAdress})');
+        debugPrint('- ${d.name} (${d.macAdress})');
       }
 
       // Check for saved printer
       final savedMac = await getSavedPrinter();
-      print('Saved printer MAC: $savedMac');
+      debugPrint('Saved printer MAC: $savedMac');
 
       bool connected = await isConnected;
 
@@ -215,54 +232,54 @@ class ThermalPrinterService {
               );
 
           if (savedDevice.macAdress == savedMac) {
-            print(
+            debugPrint(
                 'Attempting to connect to SAVED printer: ${savedDevice.name}...');
             await connect(savedDevice);
             connected = await isConnected;
-            print('Connection result for saved printer: $connected');
+            debugPrint('Connection result for saved printer: $connected');
           }
         } catch (e) {
-          print('Failed to connect to saved printer: $e');
+          debugPrint('Failed to connect to saved printer: $e');
         }
       }
 
       // 2. If not connected, try all devices one by one
       if (!connected && devices.isNotEmpty) {
-        print('Not connected to saved printer, trying all devices...');
+        debugPrint('Not connected to saved printer, trying all devices...');
         for (var device in devices) {
           try {
-            print(
+            debugPrint(
                 'Attempting to connect to: ${device.name} (${device.macAdress})...');
             await connect(device);
             connected = await isConnected;
 
             if (connected) {
-              print('Successfully connected to ${device.name}');
+              debugPrint('Successfully connected to ${device.name}');
               // Optionally auto-save this if it works? For now, let user choose explicitly.
               break;
             } else {
-              print('Failed to connect to ${device.name}, trying next...');
+              debugPrint('Failed to connect to ${device.name}, trying next...');
             }
           } catch (e) {
-            print('Error connecting to ${device.name}: $e');
+            debugPrint('Error connecting to ${device.name}: $e');
           }
         }
       }
 
       if (!connected) {
-        print('Could not establish connection to thermal printer');
+        debugPrint('Could not establish connection to thermal printer');
         return false;
       }
 
       // Print using ESC/POS commands with logo
-      print('Generating ticket for 80mm printer...');
+      debugPrint('Generating ticket for 80mm printer...');
       List<int> ticket = await _generateTicketWithLogo(sale);
-      print('Sending ${ticket.length} bytes to printer...');
+      debugPrint('Sending ${ticket.length} bytes to printer...');
       final result = await PrintBluetoothThermal.writeBytes(ticket);
-      print("Print result (data sent): $result");
+      debugPrint("Print result (data sent): $result");
       return result;
     } catch (e) {
-      print('Error during printing: $e');
+      debugPrint('Error during printing: $e');
       rethrow;
     }
   }
@@ -276,6 +293,9 @@ class ThermalPrinterService {
     final profile = await CapabilityProfile.load();
     final generator =
         Generator(is58mm ? PaperSize.mm58 : PaperSize.mm80, profile);
+    // Characters per line: 58mm paper fits 32, 80mm fits 48.
+    final lineWidth = is58mm ? 32 : 48;
+    final half = lineWidth ~/ 2;
 
     bytes += generator.reset();
 
@@ -400,12 +420,12 @@ class ThermalPrinterService {
           'hsn': item.hsnCode.isNotEmpty
               ? item.hsnCode
               : (product?.hsnCode ?? '-'),
-          'quantity': item.qty.toString(),
+          'quantity': _formatPercent(item.qty),
           'unit': item.unitLabel,
           'rate': _formatRupees(item.sellingPrice),
           'discount': '-',
           'gst_rate': sale.gstEnabled
-              ? '${(item.gstRate ?? 0).toStringAsFixed(0)}%'
+              ? '${_formatPercent(item.gstRate ?? 0)}%'
               : '-',
           'tax': sale.gstEnabled
               ? _formatRupees(
@@ -466,7 +486,7 @@ class ThermalPrinterService {
             }
           }
         } catch (e) {
-          print('Error generating payment QR: $e');
+          debugPrint('Error generating payment QR: $e');
         }
       }
       final receiptTerms = template['termsText']?.toString().trim() ?? '';
@@ -578,15 +598,18 @@ class ThermalPrinterService {
       widths.add(preferredWidths[id] ?? 6);
     }
     final preferredTotal = widths.fold<int>(0, (sum, width) => sum + width);
-    if (preferredTotal > 48) {
+    if (preferredTotal > lineWidth) {
       for (var i = 0; i < widths.length; i++) {
         widths[i] =
-            (widths[i] * 48 / preferredTotal).floor().clamp(3, 48).toInt();
+            (widths[i] * lineWidth / preferredTotal)
+                .floor()
+                .clamp(3, lineWidth)
+                .toInt();
       }
     } else if (widths.isNotEmpty) {
       final productIndex = configuredColumns.indexOf('product');
       widths[productIndex >= 0 ? productIndex : widths.length - 1] +=
-          48 - widths.fold<int>(0, (sum, width) => sum + width);
+          lineWidth - widths.fold<int>(0, (sum, width) => sum + width);
     }
     String fitCell(String value, int width, {bool left = false}) {
       final text = value.length > width ? value.substring(0, width) : value;
@@ -624,12 +647,12 @@ class ThermalPrinterService {
         'product': product?.name ?? 'Unknown Product',
         'hsn':
             item.hsnCode.isNotEmpty ? item.hsnCode : (product?.hsnCode ?? '-'),
-        'quantity': item.qty.toString(),
+        'quantity': _formatPercent(item.qty),
         'unit': item.unitLabel,
         'rate': _formatRupees(item.sellingPrice),
         'discount': '-',
         'gst_rate': sale.gstEnabled
-            ? '${(item.gstRate ?? 0).toStringAsFixed(0)}%'
+            ? '${_formatPercent(item.gstRate ?? 0)}%'
             : '-',
         'tax': sale.gstEnabled
             ? _formatRupees(item.cgstAmount + item.sgstAmount + item.igstAmount)
@@ -643,42 +666,42 @@ class ThermalPrinterService {
       ].join());
       // Always separate products on 80mm receipts. The table-border
       // preference still controls the table/header rules, not row legibility.
-      bytes += generator.text('-' * 48);
+      bytes += generator.text('-' * lineWidth);
     }
 
     // Totals - better alignment for 80mm paper
-    bytes += generator.text('================================================');
+    bytes += generator.text('=' * lineWidth);
 
     final subtotalValue = sale.items.fold(0.0, (a, b) => a + b.subtotal);
     String subtotalAmount = _formatRupees(subtotalValue);
     // 48 chars total. "Subtotal:" is 9 chars. 48 - 9 = 39.
-    String subtotalLine = 'Subtotal:${subtotalAmount.padLeft(39)}';
+    String subtotalLine = 'Subtotal:${subtotalAmount.padLeft(lineWidth - 9)}';
     bytes += generator.text(subtotalLine);
 
     if (sale.discount > 0) {
       String discountAmount = '-${_formatRupees(sale.discount)}';
-      String discountLine = 'Discount:${discountAmount.padLeft(39)}';
+      String discountLine = 'Discount:${discountAmount.padLeft(lineWidth - 9)}';
       bytes += generator.text(discountLine);
     }
 
     if (sale.gstEnabled) {
-      bytes += generator.text('Taxable value:'.padRight(24) +
-          _formatRupees(sale.taxableAmount).padLeft(24));
+      bytes += generator.text('Taxable value:'.padRight(half) +
+          _formatRupees(sale.taxableAmount).padLeft(half));
       if (sale.interstateSale) {
         bytes += generator.text(
-            'IGST:'.padRight(24) + _formatRupees(sale.igstAmount).padLeft(24));
+            'IGST:'.padRight(half) + _formatRupees(sale.igstAmount).padLeft(half));
       } else {
         bytes += generator.text(
-            'CGST:'.padRight(24) + _formatRupees(sale.cgstAmount).padLeft(24));
+            'CGST:'.padRight(half) + _formatRupees(sale.cgstAmount).padLeft(half));
         bytes += generator.text(
-            'SGST:'.padRight(24) + _formatRupees(sale.sgstAmount).padLeft(24));
+            'SGST:'.padRight(half) + _formatRupees(sale.sgstAmount).padLeft(half));
       }
     }
 
-    bytes += generator.text('================================================');
+    bytes += generator.text('=' * lineWidth);
 
     final totalAmount = _formatRupees(sale.totalAmount);
-    bytes += _totalLineBytes(totalAmount);
+    bytes += _totalLineBytes(totalAmount, lineWidth);
     bytes += generator.text('');
 
     // Generate a bill-specific UPI QR when a UPI ID is configured;
@@ -700,14 +723,14 @@ class ThermalPrinterService {
           }
         }
       } catch (e) {
-        print('Error generating/printing payment QR: $e');
+        debugPrint('Error generating/printing payment QR: $e');
       }
     }
 
     // Footer
     final terms = template['termsText']?.toString().trim() ?? '';
     if (footerText.trim().isNotEmpty || terms.isNotEmpty) {
-      bytes += generator.text('-' * 48);
+      bytes += generator.text('-' * lineWidth);
     }
     if (footerText.trim().isNotEmpty) {
       bytes += generator.text(footerText.trim(),

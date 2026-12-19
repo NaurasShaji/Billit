@@ -141,13 +141,19 @@ class _EditInvoiceScreenState extends State<EditInvoiceScreen>
       _editedItems.fold(0.0, (a, it) => a + (it.costPrice * it.qty));
   double get _currentProfit => _currentTaxable - _currentCost;
 
-  double _getAvailableStock(Product product, SaleItem? currentItem) {
-    final originalQty = currentItem?.qty ?? 0.0;
-    final cartQty = _editedItems
-        .where((item) => item.productId == product.id && item != currentItem)
-        .fold(0.0, (a, b) => a + b.qty);
-    return product.stock + originalQty - cartQty;
-  }
+  /// Quantity of [productId] that was on the invoice before editing. The
+  /// database stock already has this deducted.
+  double _originalQty(String productId) => widget.sale.items
+      .where((item) => item.productId == productId)
+      .fold(0.0, (a, b) => a + b.qty);
+
+  double _editedQty(String productId) => _editedItems
+      .where((item) => item.productId == productId)
+      .fold(0.0, (a, b) => a + b.qty);
+
+  /// How much more of [product] can still be added to this invoice.
+  double _getAvailableStock(Product product, SaleItem? currentItem) =>
+      product.stock + _originalQty(product.id) - _editedQty(product.id);
 
   bool _canAddMoreToCart(
       Product product, SaleItem? currentItem, double quantityToAdd) {
@@ -195,6 +201,17 @@ class _EditInvoiceScreenState extends State<EditInvoiceScreen>
     setState(() => _isSaving = true);
 
     try {
+      // Stock follows the edit: more units sold take more stock, fewer units
+      // (or removed lines) give it back. The original quantities must be read
+      // here, before the sale below is overwritten with the edited items, and
+      // are saved together with the invoice.
+      final productIds = {
+        ...widget.sale.items.map((i) => i.productId),
+        ..._editedItems.map((i) => i.productId),
+      };
+      final originalQty = {for (final id in productIds) id: _originalQty(id)};
+      final newQty = {for (final id in productIds) id: _editedQty(id)};
+
       for (final item in _editedItems) {
         final product = Db.products.get(item.productId);
         final taxable = _taxableForItem(item);
@@ -222,11 +239,23 @@ class _EditInvoiceScreenState extends State<EditInvoiceScreen>
         ..igstAmount = _currentIgst
         ..discount = _discount;
 
-      await widget.sale.save();
+      final sale = widget.sale;
+      await Db.transaction(() async {
+        await sale.save();
+        for (final id in productIds) {
+          final delta = newQty[id]! - originalQty[id]!;
+          if (delta == 0) continue;
+          final product = Db.products.get(id);
+          if (product == null) continue;
+          product.stock = (product.stock - delta).clamp(0, double.infinity);
+          await product.save();
+        }
+      });
 
       if (mounted) {
         _showSuccessMessage('Invoice updated successfully');
         await Future.delayed(const Duration(seconds: 1));
+        if (!mounted) return;
         Navigator.of(context).pop(true);
       }
     } catch (e) {
@@ -750,7 +779,25 @@ class _EditInvoiceScreenState extends State<EditInvoiceScreen>
       final index = entry.key;
       final item = entry.value;
       final product = productsBox.get(item.productId);
-      if (product == null) return const SizedBox.shrink();
+      if (product == null) {
+        return Card(
+          margin: const EdgeInsets.only(bottom: 16),
+          child: ListTile(
+            leading: const Icon(Icons.inventory_2_outlined),
+            title: const Text('Product no longer available'),
+            subtitle: Text(
+                '${item.qty.toStringAsFixed(1)} × ${cur.format(item.sellingPrice)} = ${cur.format(item.subtotal)}'),
+            trailing: widget.isViewOnly
+                ? null
+                : IconButton(
+                    tooltip: 'Remove',
+                    icon: const Icon(Icons.delete_outline, color: Colors.red),
+                    onPressed: () =>
+                        setState(() => _editedItems.removeAt(index)),
+                  ),
+          ),
+        );
+      }
 
       return AnimatedContainer(
         duration: Duration(milliseconds: 100 + (index * 50)),
@@ -1192,7 +1239,15 @@ class _EditInvoiceScreenState extends State<EditInvoiceScreen>
       final p = selectedProduct;
       final increment = p.unit == UnitType.kg ? 0.5 : 1.0;
 
-      if (_canAddMoreToCart(p, null, increment)) {
+      if (!mounted) return;
+      final existing =
+          _editedItems.where((i) => i.productId == p.id).firstOrNull;
+      if (_canAddMoreToCart(p, null, increment) && existing != null) {
+        setState(() {
+          existing.qty += increment;
+          existing.subtotal = existing.qty * existing.sellingPrice;
+        });
+      } else if (_canAddMoreToCart(p, null, increment)) {
         final it = SaleItem()
           ..productId = p.id
           ..qty = increment

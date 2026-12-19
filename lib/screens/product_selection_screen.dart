@@ -60,6 +60,10 @@ class _ProductSelectionScreenState extends State<ProductSelectionScreen>
     super.dispose();
   }
 
+  String _stockText(double v) => v == v.roundToDouble()
+      ? v.round().toString()
+      : v.toStringAsFixed(2).replaceFirst(RegExp(r'0+$'), '');
+
   void _clearFilters() {
     setState(() {
       _searchController.clear();
@@ -744,7 +748,7 @@ class _ProductSelectionScreenState extends State<ProductSelectionScreen>
           borderRadius: BorderRadius.circular(12),
         ),
         child: Text(
-          'Low: ${product.stock.toInt()}',
+          'Low: ${_stockText(product.stock)}',
           style: const TextStyle(
             color: Colors.white,
             fontSize: 10,
@@ -761,7 +765,7 @@ class _ProductSelectionScreenState extends State<ProductSelectionScreen>
         borderRadius: BorderRadius.circular(12),
       ),
       child: Text(
-        '${product.stock.toInt()} in stock',
+        '${_stockText(product.stock)} in stock',
         style: const TextStyle(
           color: Colors.white,
           fontSize: 10,

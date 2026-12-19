@@ -21,6 +21,10 @@ class _InvoiceCustomisationScreenState
   bool saving = false;
   bool preview = true;
   String? namedSelection;
+  // Bumped whenever `value` is replaced as a whole (paper size change, loading
+  // a saved template, restore defaults...). Form fields keep their own text
+  // and selection, so they need a new key to show the new values.
+  int _rev = 0;
   @override
   void initState() {
     super.initState();
@@ -34,6 +38,7 @@ class _InvoiceCustomisationScreenState
       size = v;
       value = InvoiceTemplateService.load(v);
       namedSelection = null;
+      _rev++;
     });
   }
 
@@ -91,6 +96,7 @@ class _InvoiceCustomisationScreenState
     setState(() {
       value = {...value, 'name': name};
       namedSelection = name;
+      _rev++;
     });
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text('Template "$name" duplicated')),
@@ -114,9 +120,11 @@ class _InvoiceCustomisationScreenState
       await InvoiceTemplateService.deleteNamedTemplate(size, previous);
       await InvoiceTemplateService.saveNamedTemplate(size, name, value);
     }
+    if (!mounted) return;
     setState(() {
       value = {...value, 'name': name};
       namedSelection = previous == null ? null : name;
+      _rev++;
     });
     await save();
   }
@@ -157,6 +165,7 @@ class _InvoiceCustomisationScreenState
     setState(() {
       value = {...InvoiceTemplateService.defaults(size), ...selected};
       namedSelection = name;
+      _rev++;
     });
   }
 
@@ -171,6 +180,11 @@ class _InvoiceCustomisationScreenState
       if (mounted) {
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text('$size template saved')));
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Could not save the template: $e')));
       }
     } finally {
       if (mounted) setState(() => saving = false);
@@ -194,7 +208,12 @@ class _InvoiceCustomisationScreenState
                 ]));
     if (ok == true) {
       await InvoiceTemplateService.restore(size);
-      setState(() => value = InvoiceTemplateService.load(size));
+      if (!mounted) return;
+      setState(() {
+        value = InvoiceTemplateService.load(size);
+        namedSelection = null;
+        _rev++;
+      });
     }
   }
 
@@ -218,7 +237,7 @@ class _InvoiceCustomisationScreenState
       value: value[k] == true,
       onChanged: (v) => setValue(k, v));
   Widget field(String k, String label, {int lines = 1}) => TextFormField(
-      key: ValueKey('$size-$k'),
+      key: ValueKey('$size-$_rev-$k'),
       initialValue: value[k]?.toString() ?? '',
       maxLines: lines,
       decoration:
@@ -301,6 +320,7 @@ class _InvoiceCustomisationScreenState
             section('Header', [
               field('headerTitle', 'Invoice heading'),
               DropdownButtonFormField<String>(
+                  key: ValueKey('header-align-$size-$_rev'),
                   initialValue: value['headerAlignment'],
                   decoration: const InputDecoration(
                       labelText: 'Header alignment',
@@ -365,7 +385,7 @@ class _InvoiceCustomisationScreenState
                 Padding(
                   padding: const EdgeInsets.only(bottom: 14),
                   child: TextFormField(
-                    key: ValueKey('label-$size-$id'),
+                    key: ValueKey('label-$size-$_rev-$id'),
                     initialValue:
                         (value['columnLabels'] as Map?)?[id]?.toString() ??
                             InvoiceTemplateService.columns
@@ -397,6 +417,7 @@ class _InvoiceCustomisationScreenState
               toggle('showQr', 'Show UPI QR when available'),
               if (!compact) toggle('showAmountInWords', 'Show amount in words'),
               DropdownButtonFormField<String>(
+                  key: ValueKey('footer-align-$size-$_rev'),
                   initialValue: value['footerAlignment'],
                   decoration: const InputDecoration(
                       labelText: 'Footer alignment',
@@ -434,7 +455,19 @@ class _InvoiceCustomisationScreenState
                 const Text(
                     'Thermal printers use native fonts and margins. PDFs use this layout.'),
               DropdownButtonFormField<String>(
-                  initialValue: value['accent'],
+                  key: ValueKey('accent-$size-$_rev'),
+                  initialValue: const [
+                    'blue',
+                    'green',
+                    'purple',
+                    'teal',
+                    'orange',
+                    'pink',
+                    'indigo',
+                    'black'
+                  ].contains(value['accent'])
+                      ? value['accent']
+                      : 'blue',
                   decoration: const InputDecoration(
                       labelText: 'Accent colour', border: OutlineInputBorder()),
                   items: const [
@@ -443,6 +476,8 @@ class _InvoiceCustomisationScreenState
                     DropdownMenuItem(value: 'purple', child: Text('Purple')),
                     DropdownMenuItem(value: 'teal', child: Text('Teal')),
                     DropdownMenuItem(value: 'orange', child: Text('Orange')),
+                    DropdownMenuItem(value: 'pink', child: Text('Pink')),
+                    DropdownMenuItem(value: 'indigo', child: Text('Indigo')),
                     DropdownMenuItem(value: 'black', child: Text('Monochrome'))
                   ],
                   onChanged: (v) {

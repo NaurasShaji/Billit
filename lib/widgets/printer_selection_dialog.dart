@@ -30,14 +30,16 @@ class _PrinterSelectionDialogState extends State<PrinterSelectionDialog> {
       });
 
       final devices = await _invoiceService.getAvailablePrinters();
+      if (!mounted) return;
 
       setState(() {
         _devices = devices;
         _isLoading = false;
       });
     } catch (e) {
+      if (!mounted) return;
       setState(() {
-        _error = 'Error loading printers: \$e';
+        _error = 'Error loading printers: $e';
         _isLoading = false;
       });
     }
@@ -51,6 +53,7 @@ class _PrinterSelectionDialogState extends State<PrinterSelectionDialog> {
       });
 
       await _invoiceService.connectPrinter(device);
+      if (!mounted) return;
 
       setState(() {
         _selectedDevice = device;
@@ -61,8 +64,9 @@ class _PrinterSelectionDialogState extends State<PrinterSelectionDialog> {
         Navigator.of(context).pop(true); // Return success
       }
     } catch (e) {
+      if (!mounted) return;
       setState(() {
-        _error = 'Error connecting to printer: \$e';
+        _error = 'Error connecting to printer: $e';
         _isLoading = false;
       });
     }

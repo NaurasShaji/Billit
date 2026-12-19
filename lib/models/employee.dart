@@ -39,8 +39,8 @@ class Employee {
       name: json['name'] as String,
       type: json['type'] as String,
       wage: (json['wage'] as num).toDouble(),
-      attendance: json['attendance'] as int,
-      salaryPaid: json['salaryPaid'] as bool,
+      attendance: (json['attendance'] as num?)?.toInt() ?? 0,
+      salaryPaid: (json['salaryPaid'] as bool?) ?? false,
     );
   }
 }

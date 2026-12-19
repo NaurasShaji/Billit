@@ -753,7 +753,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   children: [
                     NavigationRail(
                       selectedIndex: _index,
-                      onDestinationSelected: (i) => setState(() => _index = i),
+                      onDestinationSelected: _selectTab,
                       labelType: NavigationRailLabelType.all,
                       destinations: [
                         for (var i = 0; i < labels.length; i++)
@@ -775,6 +775,14 @@ class _HomeScreenState extends State<HomeScreen> {
               },
             );
           }
+          // The page controller always starts at page 0; after a resize from
+          // the desktop layout, move it to the tab that is selected.
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (_pageController.hasClients &&
+                (_pageController.page?.round() ?? _index) != _index) {
+              _pageController.jumpToPage(_index);
+            }
+          });
           return PageView(
             controller: _pageController,
             onPageChanged: _handlePageChanged,
