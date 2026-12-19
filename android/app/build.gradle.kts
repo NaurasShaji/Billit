@@ -37,7 +37,19 @@ val isReleaseBuildRequested = gradle.startParameter.taskNames.any {
     it.contains("release", ignoreCase = true)
 }
 
-if (isReleaseBuildRequested && !hasReleaseSigning) {
+// Only allow debug signing for an explicit local APK build with no signing setup.
+val isLocalTestApk = gradle.startParameter.taskNames.singleOrNull()
+    ?.substringAfterLast(':') == "assembleRelease" &&
+    System.getenv("CI").isNullOrBlank() &&
+    System.getenv("CM_BUILD_ID").isNullOrBlank() &&
+    System.getenv("CM_BUILD_DIR").isNullOrBlank() &&
+    !localKeystorePropertiesFile.exists() &&
+    listOf(signingStoreFile, signingStorePassword, signingKeyAlias, signingKeyPassword)
+        .all { it.isNullOrBlank() }
+
+if (isLocalTestApk) {
+    logger.warn("Billit release APK uses the debug key for local testing only. Do not distribute.")
+} else if (isReleaseBuildRequested && !hasReleaseSigning) {
     throw GradleException(
         "Release signing is not configured. Select an Android keystore in Codemagic, " +
             "or create android/key.properties for a local PC build."
@@ -77,6 +89,8 @@ extensions.configure<com.android.build.api.dsl.ApplicationExtension>("android") 
         getByName("release") {
             if (hasReleaseSigning) {
                 signingConfig = signingConfigs.getByName("release")
+            } else if (isLocalTestApk) {
+                signingConfig = signingConfigs.getByName("debug")
             }
         }
     }
