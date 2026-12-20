@@ -545,7 +545,9 @@ class AppWrapper extends StatelessWidget {
       },
       child: Consumer<AuthService>(
         builder: (_, auth, __) =>
-            auth.firstLaunch || (auth.isAdmin && auth.needsSetup)
+            auth.hasNoAccounts
+                ? const HomeScreen()
+                : auth.firstLaunch || (auth.isAdmin && auth.needsSetup)
                 ? const AccountSetupScreen()
                 : auth.currentUser == null ? const LoginScreen() : const HomeScreen(),
       ),

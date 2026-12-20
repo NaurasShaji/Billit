@@ -9,6 +9,7 @@ import 'tabs/products_tab.dart';
 import 'tabs/reports_tab.dart';
 import 'tabs/archive_tab.dart';
 import 'settings_screen.dart';
+import 'login_screen.dart';
 import '../widgets/responsive_page.dart';
 import '../data/database.dart';
 
@@ -28,6 +29,33 @@ class _HomeScreenState extends State<HomeScreen> {
     super.initState();
     _authService = context.read<AuthService>();
     _pageController = PageController(initialPage: _index);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _offerSetup());
+  }
+
+  Future<void> _offerSetup() async {
+    if (!mounted || !await _authService.takeSetupPrompt() || !mounted) return;
+    final setup = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Protect your shop?'),
+        content: const Text('Anyone using this device has admin access until you set up passwords. You can do this later in Settings under Account & Security.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Not now'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Set up passwords'),
+          ),
+        ],
+      ),
+    );
+    if (setup == true && mounted) {
+      Navigator.of(context).push(
+        MaterialPageRoute(builder: (_) => const AccountSetupScreen()),
+      );
+    }
   }
 
   @override
