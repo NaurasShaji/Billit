@@ -176,8 +176,9 @@ class DriveBackupService {
   }
 
   Future<void> uploadJson(
-      {required String filename, required Map<String, dynamic> json}) async {
-    final api = await _getDriveApi();
+      {required String filename, required Map<String, dynamic> json,
+       bool interactive = true}) async {
+    final api = await _getDriveApi(interactive: interactive);
     final folderId = await _ensureBackupFolderId(api);
 
     final mediaBytes =
@@ -222,13 +223,13 @@ class DriveBackupService {
     String? token;
     do {
       final res = await api.files.list(
-      pageToken: token,
-      q: "'${folderId.replaceAll("'", "\\'")}' in parents and mimeType='application/json' and trashed=false",
-      orderBy: 'modifiedTime desc',
-      spaces: 'drive',
-      $fields: 'nextPageToken,files(id, name, modifiedTime, size)',
-      pageSize: pageSize,
-    );
+        pageToken: token,
+        q: "'${folderId.replaceAll("'", "\\'")}' in parents and mimeType='application/json' and trashed=false",
+        orderBy: 'modifiedTime desc',
+        spaces: 'drive',
+        $fields: 'nextPageToken,files(id, name, modifiedTime, size)',
+        pageSize: pageSize,
+      );
       files.addAll(res.files ?? <drive.File>[]);
       token = res.nextPageToken;
     } while (token != null && token.isNotEmpty);

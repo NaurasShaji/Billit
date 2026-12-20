@@ -94,7 +94,7 @@ class _LegacyImportFailedApp extends StatelessWidget {
   }
 }
 
-/// Fills in default settings and the default accounts on an opened database.
+/// Fills in default settings. Account setup happens on first launch.
 Future<void> prepareAppData() async {
   final settings = Db.settings;
   Future<void> setDefaultSetting(String key, dynamic value) async {

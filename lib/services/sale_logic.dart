@@ -183,12 +183,23 @@ Future<void> saveInvoice(AuthService auth, Sale sale, {Sale? original, int? next
         throw StateError('Invoice changed. Reopen it and try again.');
       }
       if (sale.items.isEmpty) throw StateError('Empty invoice.');
+      final subtotal = sale.items.fold<double>(0, (sum, item) => sum + item.subtotal);
+      if (!subtotal.isFinite || !sale.discount.isFinite || sale.discount < 0 ||
+          paise(sale.discount) > paise(subtotal) || !sale.totalAmount.isFinite ||
+          sale.totalAmount < 0 || !sale.profit.isFinite || !sale.totalCost.isFinite) {
+        throw StateError('Invalid invoice amounts.');
+      }
       final delta = <String, double>{};
       for (final item in original?.items ?? <SaleItem>[]) {
         delta.update(item.productId, (v) => v - item.qty, ifAbsent: () => -item.qty);
       }
       for (final item in sale.items) {
-        if (item.qty <= 0 || !item.qty.isFinite) throw StateError('Invalid quantity.');
+        if (item.qty <= 0 || !item.qty.isFinite ||
+            !item.sellingPrice.isFinite || item.sellingPrice < 0 ||
+            !item.costPrice.isFinite || item.costPrice < 0 ||
+            !item.subtotal.isFinite || item.subtotal < 0) {
+          throw StateError('Invalid item quantity or price.');
+        }
         delta.update(item.productId, (v) => v + item.qty, ifAbsent: () => item.qty);
       }
       await adjustStock(delta);

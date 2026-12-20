@@ -41,6 +41,7 @@ class _BillingTabState extends State<BillingTab> with TickerProviderStateMixin {
   int _freqSalesLen = -1;
   List<String> _freqIds = const [];
   bool _gstRequested = false;
+  bool _reviewTaxChange = false;
   bool get _applyGst => _gstRequested && _gstAvailable;
   set _applyGst(bool value) => _gstRequested = value;
   bool _interstateSale = false;
@@ -91,7 +92,10 @@ class _BillingTabState extends State<BillingTab> with TickerProviderStateMixin {
   void _settingsChanged() {
     if (!mounted) return;
     setState(() {
-      if (!_gstAvailable) _applyGst = false;
+      if (!_gstAvailable && _gstRequested) {
+        _reviewTaxChange = items.isNotEmpty;
+        _applyGst = false;
+      }
     });
   }
 
@@ -142,14 +146,10 @@ class _BillingTabState extends State<BillingTab> with TickerProviderStateMixin {
   }
 
   void _onCartChanged() {
+    if (items.isEmpty) _reviewTaxChange = false;
     if (mounted) {
       setState(() {});
     }
-  }
-
-  // Get current cart quantity for a product
-  double _getCartQuantity(String productId) {
-    return _cartService.getCartQuantity(productId);
   }
 
   // Get available stock for a product (stock - cart quantity)
@@ -756,6 +756,7 @@ class _BillingTabState extends State<BillingTab> with TickerProviderStateMixin {
               value: _applyGst,
               onChanged: (value) => setState(() {
                 _applyGst = value;
+                _reviewTaxChange = false;
                 if (value) {
                   _gstInclusive = Db.settings
                       .get('gst_price_inclusive', defaultValue: false) as bool;
@@ -1434,6 +1435,23 @@ class _BillingTabState extends State<BillingTab> with TickerProviderStateMixin {
     if (Db.instance.durabilityPending) {
       await _retryStorage();
       return;
+    }
+    if (_reviewTaxChange) {
+      final approved = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('GST was switched off'),
+          content: Text('Complete this sale without GST for ${NumberFormat.simpleCurrency(locale: "en_IN").format(_grandTotal)}?'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Review cart')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('Continue')),
+          ],
+        ),
+      );
+      if (approved != true || !mounted || _processing || items.isEmpty) return;
+      _reviewTaxChange = false;
     }
     final typed = _discountController.text.trim();
     final discount = typed.isEmpty ? 0.0 : finiteNumber(typed);

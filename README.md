@@ -128,9 +128,8 @@ flutter clean
 flutter build apk --release
 ```
 
-If an already-installed Android launcher continues showing the previous icon,
-uninstall the old Billit app before installing the newly built APK. Some launchers
-cache application icons.
+A launcher may cache the old icon after an update. Restart the launcher or
+device. Uninstalling Billit can erase the shop's local database.
 
 ## Android updates
 

@@ -43,7 +43,8 @@ class BackupService with WidgetsBindingObserver {
       if (!await service.isSignedIn() || restoring) return false;
       final snapshot = BackupIntegrity.seal(await exportData());
       final timestamp = DateFormat('yyyyMMdd_HHmmss_SSS').format(DateTime.now());
-      await service.uploadJson(filename: 'billit_backup_$timestamp.json', json: snapshot);
+      await service.uploadJson(filename: 'billit_backup_$timestamp.json',
+          json: snapshot, interactive: false);
       await recordSuccess();
       return true;
     } catch (e) {

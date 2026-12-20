@@ -109,6 +109,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(toggle, findsNothing);
     expect(find.text('CGST'), findsNothing);
+    await tester.tap(find.text('Complete Sale  (Ctrl+Enter)'));
+    await tester.pumpAndSettle();
+    expect(find.text('GST was switched off'), findsOneWidget);
+    await tester.tap(find.text('Review cart'));
+    await tester.pumpAndSettle();
+    expect(Db.sales.isEmpty, isTrue);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
@@ -154,6 +160,51 @@ void main() {
         expect(sale.toJson(), before);
       }
     }
+  });
+
+  test('upgraded passwords must be personalised before worker access', () async {
+    auth.logout();
+    for (final user in Db.users.values.toList()) {
+      user.password = User.hashPassword('${user.userType.name}123');
+      await user.save();
+    }
+    expect(auth.needsSetup, isTrue);
+    expect(await auth.loginAsRole('worker123', userType: UserType.worker), isFalse);
+    expect(await auth.loginAsRole('admin123', userType: UserType.admin), isTrue);
+    await auth.configureAccounts('Welcome87', 'Sales19');
+    expect(auth.needsSetup, isFalse);
+    expect(auth.isLoggedIn, isFalse);
+    expect(await auth.loginAsRole('Sales19', userType: UserType.worker), isTrue);
+  });
+
+  test('invalid edits cannot bypass validation by directly saving a sale', () async {
+    final sale = invoice(totals([line()], 0));
+    await saveInvoice(auth, sale);
+    final invalid = Sale.fromJson(sale.toJson())..discount = 101;
+    await expectLater(saveInvoice(auth, invalid, original: sale), throwsStateError);
+    invalid.discount = 0;
+    invalid.items.single.sellingPrice = -1;
+    await expectLater(saveInvoice(auth, invalid, original: sale), throwsStateError);
+    expect(Db.products.get('p')!.stock, 4);
+    expect(Db.sales.get('s')!.totalAmount, 100);
+  });
+
+  test('ambiguous legacy wages stay unlinked and monthly wages follow employee ID', () async {
+    for (final id in ['a', 'b']) {
+      await Employee(id: id, name: 'Sam', type: 'daily', wage: 10).save();
+    }
+    final employee = Employee(id: 'm', name: 'Pat', type: 'monthly', wage: 200);
+    await employee.save();
+    final day = DateTime(2026, 12, 20);
+    await Expense(id: 'e', date: day, category: 'Salary-Daily', amount: 10,
+        description: 'Daily wage paid to Sam').save();
+    await Expense(id: 'm1', date: day, category: 'Salary-Monthly', amount: 200,
+        description: 'Monthly salary paid to Pat').save();
+    await linkLegacyPayroll();
+    expect(Db.expenses.get('e')!.employeeId, isNull);
+    employee.name = 'New name';
+    expect(matchesPayment(Db.expenses.get('m1')!, employee), isTrue);
+    expect(Db.expenses.get('m1')!.payPeriod, '2026-12');
   });
 
   test('default recovery is disabled and custom recovery survives sign out', () async {

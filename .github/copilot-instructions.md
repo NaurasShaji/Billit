@@ -17,7 +17,7 @@
 - **Data Access**: Use `Db.users`, `Db.products`, `Db.sales`, `Db.expenses`, `Db.employees` (records keyed by id) and `Db.settings`, `Db.session`, `Db.deviceSettings` (key/value). Each has `listenable()` for `ValueListenableBuilder`.
 - **Multi-step writes**: Wrap them in `Db.transaction(...)` so a failure rolls everything back.
 - **Schema changes**: Add a migration in `schema.dart`, bump `schemaVersion`, and update the row mapping in `entity_stores.dart`. No code generation.
-- **Authentication**: Default login is `admin/admin123` (seeded on first launch).
+- **Authentication**: On first launch the owner sets separate admin and worker passwords. Existing installations must replace default passwords.
 - **Backup/Restore**: Settings tab provides JSON backup/restore, compatible with mobile and web.
 
 ## Developer Workflows

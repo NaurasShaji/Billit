@@ -31,7 +31,7 @@ class CartService extends ChangeNotifier {
     final existingIndex =
         _items.indexWhere((i) => i.productId == item.productId);
     if (existingIndex != -1) {
-      _items[existingIndex].qty += item.qty;
+      _items[existingIndex].qty = stockRound(_items[existingIndex].qty + item.qty);
       _items[existingIndex].subtotal =
           _items[existingIndex].qty * _items[existingIndex].sellingPrice;
     } else {

@@ -272,7 +272,10 @@ class _ProductsTabState extends State<ProductsTab> {
                     child: itemBuilder != null
                         ? itemBuilder(item)
                         : Text(
-                            item?.toString() ?? 'All',
+                            item?.toString() ?? (label == 'Category'
+                                ? 'All categories' : 'All sub-categories'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                             style: const TextStyle(fontSize: 12),
                           ),
                   ))
@@ -746,10 +749,10 @@ class _ProductsTabState extends State<ProductsTab> {
                 );
                 return;
               }
-              if (product.stock + value < 0) {
+              if (!stockRound(product.stock + value).isFinite || product.stock + value < 0) {
                 ScaffoldMessenger.of(context).showSnackBar(
                   const SnackBar(
-                      content: Text('Stock cannot become negative.')),
+                      content: Text('Check the resulting stock quantity.')),
                 );
                 return;
               }
@@ -765,7 +768,7 @@ class _ProductsTabState extends State<ProductsTab> {
     final previousStock = product.stock;
     // Rounded so repeated adjustments don't leave values like 2.5999999.
     product = Product.fromJson(product.toJson());
-    product.stock = double.parse((product.stock + delta).toStringAsFixed(3));
+    product.stock = stockRound(product.stock + delta);
 
     final settings = Db.settings;
     final history = (settings
