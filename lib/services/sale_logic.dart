@@ -54,6 +54,10 @@ List<int> allocate(int amount, List<int> weights) {
   }).toList();
 }
 
+List<double> lineDiscounts(Sale sale) =>
+    allocate(paise(sale.discount), sale.items.map((item) => paise(item.subtotal)).toList())
+        .map((value) => value / 100).toList();
+
 class SaleTotals {
   final List<SaleItem> lines = [];
   int _gross = 0, _discount = 0, _net = 0, _cgst = 0, _sgst = 0, _igst = 0;

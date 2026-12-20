@@ -17,6 +17,38 @@ import '../utils/platform_support.dart';
 import 'package:permission_handler/permission_handler.dart';
 import '../data/database.dart';
 
+List<int> receiptWidths(List<String> configuredColumns, int lineWidth) {
+  const preferredWidths = {
+    'serial': 3,
+    'product': 20,
+    'hsn': 7,
+    'quantity': 5,
+    'unit': 4,
+    'rate': 9,
+    'discount': 7,
+    'gst_rate': 5,
+    'tax': 8,
+    'amount': 10
+  };
+  final widths = <int>[];
+  for (final id in configuredColumns) {
+    widths.add(preferredWidths[id] ?? 6);
+  }
+  final budget = lineWidth - configuredColumns.length - 1;
+  final preferredTotal = widths.fold<int>(0, (sum, width) => sum + width);
+  if (preferredTotal > budget) {
+    for (var i = 0; i < widths.length; i++) {
+      widths[i] = (widths[i] * budget / preferredTotal).floor().clamp(1, budget);
+    }
+  }
+  if (widths.isNotEmpty) {
+    final index = configuredColumns.indexOf('product');
+    widths[index < 0 ? widths.length - 1 : index] +=
+        budget - widths.fold<int>(0, (sum, width) => sum + width);
+  }
+  return widths;
+}
+
 /// Keep a number intact when a custom column is too narrow.
 List<String> receiptRows(List<String> columns, List<String> cells, List<int> widths) {
   final extra = <String>[];
@@ -315,6 +347,7 @@ class ThermalPrinterService {
         invoiceLogo = null;
       }
     }
+    final discounts = lineDiscounts(sale);
     final configuredTitle = template['headerTitle']?.toString().trim() ?? '';
     final invoiceHeading = configuredTitle.isEmpty ||
             (configuredTitle == 'INVOICE' && sale.gstEnabled)
@@ -406,7 +439,7 @@ class ThermalPrinterService {
           'quantity': quantityText(item.qty),
           'unit': item.unitLabel,
           'rate': _formatRupees(item.sellingPrice),
-          'discount': '-',
+          'discount': _formatRupees(discounts[i]),
           'gst_rate': sale.gstEnabled
               ? '${_formatPercent(item.gstRate ?? 0)}%'
               : '-',
@@ -489,10 +522,6 @@ class ThermalPrinterService {
       return bytes;
     }
 
-    // Currency symbol - fallback to Rs. if printer doesn't support ₹
-    const String currencySymbol =
-        'Rs.'; // Changed to Rs. to avoid encoding errors
-
     // Render the configured logo before the business name.
     if (invoiceLogo != null) bytes += generator.image(invoiceLogo);
     // Print the configured business name in the receipt header.
@@ -564,34 +593,7 @@ class ThermalPrinterService {
       'tax': 'TAX',
       'amount': 'AMOUNT',
     };
-    const preferredWidths = {
-      'serial': 3,
-      'product': 20,
-      'hsn': 7,
-      'quantity': 5,
-      'unit': 4,
-      'rate': 9,
-      'discount': 7,
-      'gst_rate': 5,
-      'tax': 8,
-      'amount': 10
-    };
-    final widths = <int>[];
-    for (final id in configuredColumns) {
-      widths.add(preferredWidths[id] ?? 6);
-    }
-    final budget = lineWidth - configuredColumns.length - 1;
-    final preferredTotal = widths.fold<int>(0, (sum, width) => sum + width);
-    if (preferredTotal > budget) {
-      for (var i = 0; i < widths.length; i++) {
-        widths[i] = (widths[i] * budget / preferredTotal).floor().clamp(1, budget);
-      }
-    }
-    if (widths.isNotEmpty) {
-      final index = configuredColumns.indexOf('product');
-      widths[index < 0 ? widths.length - 1 : index] +=
-          budget - widths.fold<int>(0, (sum, width) => sum + width);
-    }
+    final widths = receiptWidths(configuredColumns, lineWidth);
     String fitCell(String value, int width, {bool left = false}) {
       final text = value.length > width ? value.substring(0, width) : value;
       return left ? text.padRight(width) : text.padLeft(width);
@@ -631,7 +633,7 @@ class ThermalPrinterService {
         'quantity': quantityText(item.qty),
         'unit': item.unitLabel,
         'rate': _formatRupees(item.sellingPrice),
-        'discount': '-',
+        'discount': _formatRupees(discounts[itemIndex]),
         'gst_rate': sale.gstEnabled
             ? '${_formatPercent(item.gstRate ?? 0)}%'
             : '-',

@@ -242,6 +242,8 @@ void main() {
     for (var count = 2; count <= 10; count++) {
       for (var discount = 1; discount <= 100; discount++) {
         final result = totals(List.generate(count, (_) => line()), discount / 100, gst: true);
+        final shown = lineDiscounts(invoice(result));
+        expect(shown.fold<int>(0, (sum, value) => sum + paise(value)), discount);
         expect(paise(result.taxable), count * 10000 - discount);
         expect(paise(result.total), paise(result.taxable + result.cgst + result.sgst));
       }
@@ -345,6 +347,13 @@ void main() {
   });
 
   test('thermal prices overflow to a separate row without losing digits', () {
+    final columns = ['product', 'rate', 'quantity', 'amount'];
+    final widths = receiptWidths(columns, 48);
+    final ticket = receiptRows(columns, ['Soap', 'Rs.1234.56', '0.125', 'Rs.154.32'], widths);
+    expect(ticket.first.length, 48);
+    expect(ticket.join(), contains('Rs.1234.56'));
+    expect(ticket.join(), contains('0.125'));
+    expect(ticket.join(), contains('Rs.154.32'));
     final rows = receiptRows(['rate', 'amount'], ['Rs.1234.56', 'Rs.12345678'], [9, 10]);
     expect(rows.join(), contains('Rs.1234.56'));
     expect(rows.join(), contains('Rs.12345678'));

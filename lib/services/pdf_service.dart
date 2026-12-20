@@ -458,6 +458,7 @@ class PdfService {
     // ---- Items table (always shows at least 10 rows) -------------------
     String qtyText(double q) => quantityText(q);
 
+    final discounts = lineDiscounts(sale);
     String cellValue(int i, String id) {
       final item = sale.items[i];
       final product = productsBox.get(item.productId);
@@ -475,11 +476,7 @@ class PdfService {
         case 'rate':
           return money(item.sellingPrice);
         case 'discount':
-          // Sale discounts are stored at invoice level. Allocate the total
-          // proportionally across lines for a meaningful per-row display.
-          return subtotal > 0
-              ? money(sale.discount * item.subtotal / subtotal)
-              : money(0);
+          return money(discounts[i]);
         case 'gst_rate':
           return displayGst ? '${(item.gstRate ?? 0.0).toStringAsFixed(2)}%' : '-';
         case 'tax':
@@ -955,6 +952,14 @@ class PdfService {
     final fontSize = (template['fontSize'] as num).toDouble();
     final columns = (template['columns'] as List).cast<String>();
     final labels = template['columnLabels'] as Map? ?? const {};
+    final discounts = lineDiscounts(sale);
+    String labelFor(String id) {
+      final label = labels[id]?.toString().trim() ?? '';
+      return label.isEmpty ? _invoiceColumnLabel(id) : label;
+    }
+    final customTitle = template['headerTitle']?.toString().trim() ?? '';
+    final title = customTitle.isEmpty || customTitle == 'INVOICE'
+        ? (sale.gstEnabled ? 'TAX INVOICE' : 'INVOICE') : customTitle;
     final subtotal = sale.items.fold(0.0, (sum, item) => sum + item.subtotal);
     final settings = Db.settings;
     final businessName =
@@ -989,7 +994,7 @@ class PdfService {
           pw.Text('GSTIN: $businessGstin',
               style: pw.TextStyle(fontSize: fontSize),
               textAlign: pw.TextAlign.center),
-        pw.Text('INVOICE',
+        pw.Text(title,
             style: pw.TextStyle(
                 fontSize: fontSize + 1, fontWeight: pw.FontWeight.bold),
             textAlign: pw.TextAlign.center),
@@ -1018,13 +1023,13 @@ class PdfService {
           'unit': item.unitLabel,
           'rate': 'Rs.${item.sellingPrice.toStringAsFixed(2)}',
           'amount': 'Rs.${item.subtotal.toStringAsFixed(2)}',
-          'discount': subtotal <= 0 ? '-' : (sale.discount * item.subtotal / subtotal).toStringAsFixed(2),
+          'discount': discounts[entry.key].toStringAsFixed(2),
           'gst_rate': sale.gstEnabled ? '${item.gstRate ?? 0}%' : '-',
           'tax': sale.gstEnabled ? (item.cgstAmount + item.sgstAmount + item.igstAmount).toStringAsFixed(2) : '-',
         };
         return <pw.Widget>[
           for (final id in columns)
-            _thermalInfoRow('${labels[id] ?? id}:', values[id] ?? '-', fontSize),
+            _thermalInfoRow('${labelFor(id)}:', values[id] ?? '-', fontSize),
           _thermalSeparator(contentWidth),
         ];
       }),
@@ -1087,40 +1092,6 @@ class PdfService {
                     fontSize: fontSize, fontWeight: pw.FontWeight.bold))),
         pw.Expanded(
             child: pw.Text(value, style: pw.TextStyle(fontSize: fontSize))),
-      ],
-    );
-  }
-
-  static pw.Widget _thermalTableRow(
-    String item,
-    String qty,
-    String rate,
-    String amount,
-    double itemWidth,
-    double qtyWidth,
-    double rateWidth,
-    double amountWidth,
-    double fontSize, {
-    bool bold = false,
-  }) {
-    final style = pw.TextStyle(
-        fontSize: fontSize,
-        fontWeight: bold ? pw.FontWeight.bold : pw.FontWeight.normal);
-    return pw.Row(
-      crossAxisAlignment: pw.CrossAxisAlignment.start,
-      children: [
-        pw.SizedBox(
-            width: itemWidth, child: pw.Text(item, style: style, maxLines: 1)),
-        pw.SizedBox(
-            width: rateWidth,
-            child: pw.Text(rate, style: style, textAlign: pw.TextAlign.right)),
-        pw.SizedBox(
-            width: qtyWidth,
-            child: pw.Text(qty, style: style, textAlign: pw.TextAlign.right)),
-        pw.SizedBox(
-            width: amountWidth,
-            child:
-                pw.Text(amount, style: style, textAlign: pw.TextAlign.right)),
       ],
     );
   }

@@ -809,13 +809,11 @@ class _BillingTabState extends State<BillingTab> with TickerProviderStateMixin {
   }) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 3),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        spacing: 8,
         children: [
-          Text(
-            label,
-            style: TextStyle(fontSize: size, color: _cs.onSurfaceVariant),
-          ),
+          Text(label, style: TextStyle(fontSize: size, color: _cs.onSurfaceVariant)),
           Text(
             value,
             style: TextStyle(
