@@ -737,7 +737,7 @@ class _AccountSetupState extends State<AccountSetupScreen> {
       body: Center(child: SingleChildScrollView(padding: const EdgeInsets.all(24),
         child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 420),
           child: Form(key: _form, child: Column(mainAxisSize: MainAxisSize.min, children: [
-            const Text('Set private passwords before using this shop. Sign in as admin after setup to configure account recovery in Settings.'),
+            const Text('Choose private passwords for your shop. Sign in as admin after setup to configure account recovery in Settings.'),
             const SizedBox(height: 16),
             if (auth.needsAdmin) ..._fields('admin', _admin),
             if (auth.needsWorker) ..._fields('worker', _worker),
@@ -746,6 +746,9 @@ class _AccountSetupState extends State<AccountSetupScreen> {
               setState(() => _busy = true);
               try {
                 await auth.configureAccounts(_admin.text, _worker.text);
+                if (context.mounted) {
+                  Navigator.of(context).popUntil((route) => route.isFirst);
+                }
               } catch (e) {
                 if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
               } finally {

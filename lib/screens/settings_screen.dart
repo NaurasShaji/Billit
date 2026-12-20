@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import 'appearance_settings_screen.dart';
+import 'login_screen.dart';
+import '../data/database.dart';
 import 'gst_settings_screen.dart';
 import 'invoice_settings_screen.dart';
 import 'invoice_customisation_screen.dart';
@@ -31,6 +33,7 @@ class SettingsScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    final noAccounts = Db.users.values.isEmpty;
 
     final sections = <_SettingsSection>[
       if (isAdmin)
@@ -79,18 +82,27 @@ class SettingsScreen extends StatelessWidget {
         _SettingsSection(
           heading: 'Account & Security',
           items: [
-            _SettingsItem(
-              icon: Icons.security_outlined,
-              title: 'Security Question',
-              subtitle: 'Update your account recovery question',
-              onTap: () => _open(context, const SecurityQuestionSettingsScreen()),
-            ),
-            _SettingsItem(
-              icon: Icons.lock_outline_rounded,
-              title: 'Change Password',
-              subtitle: 'Update your account password',
-              onTap: () => _open(context, const ChangePasswordScreen()),
-            ),
+            if (noAccounts)
+              _SettingsItem(
+                icon: Icons.lock_outline_rounded,
+                title: 'Set up passwords',
+                subtitle: 'Create admin and worker passwords',
+                onTap: () => _open(context, const AccountSetupScreen()),
+              )
+            else ...[
+              _SettingsItem(
+                icon: Icons.security_outlined,
+                title: 'Security Question',
+                subtitle: 'Update your account recovery question',
+                onTap: () => _open(context, const SecurityQuestionSettingsScreen()),
+              ),
+              _SettingsItem(
+                icon: Icons.lock_outline_rounded,
+                title: 'Change Password',
+                subtitle: 'Update your account password',
+                onTap: () => _open(context, const ChangePasswordScreen()),
+              ),
+            ],
           ],
         ),
       _SettingsSection(
@@ -102,13 +114,14 @@ class SettingsScreen extends StatelessWidget {
             subtitle: 'Help and FAQs',
             onTap: onHelp,
           ),
-          _SettingsItem(
-            icon: Icons.logout_rounded,
-            title: 'Logout',
-            subtitle: 'Sign out of this account',
-            isDestructive: true,
-            onTap: onLogout,
-          ),
+          if (!noAccounts)
+            _SettingsItem(
+              icon: Icons.logout_rounded,
+              title: 'Logout',
+              subtitle: 'Sign out of this account',
+              isDestructive: true,
+              onTap: onLogout,
+            ),
         ],
       ),
     ];

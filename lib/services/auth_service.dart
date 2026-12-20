@@ -27,6 +27,14 @@ class AuthService extends ChangeNotifier {
       Db.users.values.where((u) => u.userType == type).firstOrNull;
 
   bool get firstLaunch => _account(UserType.admin) == null;
+  bool get hasNoAccounts => Db.users.values.isEmpty;
+
+  Future<bool> takeSetupPrompt() async {
+    const key = 'account_setup_prompt_shown';
+    if (!hasNoAccounts || Db.meta.containsKey(key)) return false;
+    await Db.meta.put(key, true);
+    return true;
+  }
   bool get needsAdmin => firstLaunch ||
       User.verifyPassword('admin123', _account(UserType.admin)!.password);
   bool get needsWorker => _account(UserType.worker) == null ||
@@ -77,6 +85,16 @@ class AuthService extends ChangeNotifier {
   }
 
   Future<void> restoreSessionIfAny() async {
+    if (hasNoAccounts) {
+      // Local access only. Never persist a default password or session.
+      currentUser = User()
+        ..id = 'admin'
+        ..username = 'admin'
+        ..userType = UserType.admin
+        ..password = '';
+      notifyListeners();
+      return;
+    }
     final session = Db.session;
     final userId = session.get(_sessionUserIdKey) as String?;
     if (userId == null) return;
@@ -146,6 +164,10 @@ class AuthService extends ChangeNotifier {
     currentUser = null;
     final session = Db.session;
     session.delete(_sessionUserIdKey);
+    if (hasNoAccounts) {
+      restoreSessionIfAny();
+      return;
+    }
     notifyListeners();
   }
 
