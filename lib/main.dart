@@ -5,7 +5,8 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import 'services/auth_service.dart';
-import 'services/desktop_window_service.dart';
+import 'services/desktop_window_service.dart'
+    if (dart.library.js_interop) 'services/desktop_window_web.dart';
 import 'services/drive_sync_service.dart';
 import 'screens/login_screen.dart';
 import 'screens/home_screen.dart';

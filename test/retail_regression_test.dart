@@ -12,7 +12,7 @@ import 'package:billit/services/cart_service.dart';
 import 'package:billit/services/payroll.dart';
 import 'package:billit/services/pdf_service.dart';
 import 'package:billit/services/sale_logic.dart';
-import 'package:billit/services/thermal_printer_service.dart';
+import 'package:billit/services/receipt_format.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqlite3/sqlite3.dart';
 import 'support/test_database.dart';

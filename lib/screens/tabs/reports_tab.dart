@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:billit/services/sale_logic.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
@@ -85,7 +86,9 @@ class _ReportsTabState extends State<ReportsTab>
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            printed
+            kIsWeb
+                ? (printed ? 'Invoice sent to the browser print dialog.' : 'Print cancelled or unavailable.')
+                : printed
                 ? (fullPage
                     ? 'Invoice #${sale.id} opened as a $paperSize PDF for printing or sharing.'
                     : 'Invoice #${sale.id} sent to the thermal printer.')

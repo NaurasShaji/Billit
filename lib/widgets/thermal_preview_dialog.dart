@@ -1,5 +1,5 @@
 import 'package:billit/services/sale_logic.dart';
-import 'package:billit/services/thermal_printer_service.dart';
+import 'package:billit/services/receipt_format.dart';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';

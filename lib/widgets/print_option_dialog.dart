@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import '../models/models.dart';
 import 'thermal_preview_dialog.dart';
@@ -82,7 +83,7 @@ class _PrintOptionDialogState extends State<PrintOptionDialog> {
                                 const SizedBox(width: 12),
                                 Expanded(
                                   child: Text(
-                                    'EOS/Thermal Printer',
+                                    kIsWeb ? 'Print invoice' : 'Thermal printer',
                                     style: TextStyle(
                                       fontSize: 15,
                                       fontWeight: FontWeight.w600,
@@ -100,7 +101,7 @@ class _PrintOptionDialogState extends State<PrintOptionDialog> {
                               children: [
                                 Expanded(
                                   child: Text(
-                                    'Generate thermal printer format',
+                                    kIsWeb ? 'Browser dialog' : 'Receipt format',
                                     style: TextStyle(
                                       fontSize: 13,
                                       color: Colors.grey.shade600,
@@ -148,7 +149,7 @@ class _PrintOptionDialogState extends State<PrintOptionDialog> {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
-                                    'EOS/Thermal Printer',
+                                    kIsWeb ? 'Print invoice' : 'Thermal printer',
                                     style: TextStyle(
                                       fontSize: 16,
                                       fontWeight: FontWeight.w600,
@@ -162,7 +163,7 @@ class _PrintOptionDialogState extends State<PrintOptionDialog> {
                                   Row(
                                     children: [
                                       Text(
-                                        'Generate thermal printer format',
+                                        kIsWeb ? 'Browser dialog' : 'Receipt format',
                                         style: TextStyle(
                                           fontSize: 14,
                                           color: Colors.grey.shade600,
