@@ -1,3 +1,4 @@
+import 'package:billit/services/payroll.dart';
 import 'package:billit/services/sale_logic.dart';
 import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
@@ -82,6 +83,9 @@ class DailyWageScreen extends StatelessWidget {
 
               return Column(
                 children: [
+                  if (todaysPayments.any((ex) => ex.employeeId == null))
+                    const ListTile(leading: Icon(Icons.warning_amber),
+                      title: Text('Unlinked legacy payments. Review expenses before paying.')),
                   // Summary Header Card
                   Container(
                     margin: const EdgeInsets.fromLTRB(16, 12, 16, 8),
@@ -151,7 +155,7 @@ class DailyWageScreen extends StatelessWidget {
                               Expanded(
                                 child: _buildSummaryItem(
                                   'Paid Today',
-                                  '${todaysPayments.length}',
+                                  '${dailyEmployees.where((e) => todaysPayments.any((ex) => matchesPayment(ex, e))).length}',
                                   Icons.check_circle_outlined,
                                   Colors.green,
                                 ),
@@ -172,8 +176,7 @@ class DailyWageScreen extends StatelessWidget {
                         final e = dailyEmployees[index];
                         final controller = TextEditingController(
                             text: e.wage.toStringAsFixed(2));
-                        final isPaidToday = todaysPayments.any(
-                            (ex) => ex.description == 'Daily wage paid to ${e.name}');
+                        final isPaidToday = todaysPayments.any((ex) => matchesPayment(ex, e));
 
                         return Container(
                           margin: const EdgeInsets.only(bottom: 12),
@@ -490,15 +493,24 @@ class DailyWageScreen extends StatelessWidget {
     );
 
     if (shouldProceed == true) {
+      final paidAt = DateTime.now();
       final expense = Expense(
         id: const Uuid().v4(),
-        date: DateTime.now(),
+        date: paidAt,
+        employeeId: employee.id,
+        payPeriod: payPeriod(paidAt, false),
         category: 'Salary-Daily',
         amount: amount,
         description: 'Daily wage paid to ${employee.name}',
       );
 
-      await expBox.put(expense.id, expense);
+      try {
+        await expBox.put(expense.id, expense);
+      } catch (e) {
+        if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Payment could not be recorded. Check existing payments. $e')));
+        return;
+      }
 
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

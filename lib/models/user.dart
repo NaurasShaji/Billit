@@ -21,7 +21,7 @@ class User {
   late String username;
   late String password; // hashed simple
   late UserType userType;
-  String securityAnswer = 'Buddy'; // Default security answer
+  String securityAnswer = '';
   String securityQuestion = 'What is the name of your favourite pet?';
 
   /// The original 32-bit hash. It is trivially brute-forced and collides

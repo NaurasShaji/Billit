@@ -1,3 +1,4 @@
+import 'package:billit/services/cart_service.dart';
 import 'package:flutter/foundation.dart';
 import '../models/models.dart';
 import '../data/database.dart';
@@ -22,29 +23,45 @@ class AuthService extends ChangeNotifier {
   }
   static const String _sessionUserIdKey = 'user_id';
 
-  Future<void> ensureSeedUsers() async {
-    final usersBox = Db.users;
+  User? _account(UserType type) =>
+      Db.users.values.where((u) => u.userType == type).firstOrNull;
 
-    // Create admin user if not exists
-    if (usersBox.values.where((u) => u.userType == UserType.admin).isEmpty) {
-      final admin = User()
-        ..id = 'admin'
-        ..username = 'admin'
-        ..password = User.hashPassword('admin123')
-        ..userType = UserType.admin
-        ..securityAnswer = 'Buddy';
-      await usersBox.put(admin.id, admin);
-    }
+  bool get firstLaunch => _account(UserType.admin) == null;
+  bool get needsAdmin => firstLaunch ||
+      User.verifyPassword('admin123', _account(UserType.admin)!.password);
+  bool get needsWorker => _account(UserType.worker) == null ||
+      User.verifyPassword('worker123', _account(UserType.worker)!.password);
+  bool get needsSetup => needsAdmin || needsWorker;
 
-    // Create worker user if not exists
-    if (usersBox.values.where((u) => u.userType == UserType.worker).isEmpty) {
-      final worker = User()
-        ..id = 'worker'
-        ..username = 'worker'
-        ..password = User.hashPassword('worker123')
-        ..userType = UserType.worker;
-      await usersBox.put(worker.id, worker);
+  static bool validNewPassword(String value) =>
+      RegExp(r'^[a-zA-Z0-9]{6,}$').hasMatch(value) &&
+      !const ['admin123', 'worker123'].contains(value.toLowerCase());
+
+  Future<void> configureAccounts(String admin, String worker) async {
+    if (!firstLaunch && !isAdmin) throw StateError('Sign in as administrator first.');
+    final createAdmin = needsAdmin;
+    final createWorker = needsWorker;
+    if ((createAdmin && !validNewPassword(admin)) ||
+        (createWorker && !validNewPassword(worker)) ||
+        (createAdmin && createWorker && admin == worker)) {
+      throw const FormatException('Use different passwords with at least six letters or digits. Avoid old defaults.');
     }
+    await Db.transaction(() async {
+      for (final type in UserType.values) {
+        if (!(type == UserType.admin ? createAdmin : createWorker)) continue;
+        final old = _account(type);
+        final user = User()
+          ..id = old?.id ?? type.name
+          ..username = old?.username ?? type.name
+          ..userType = type
+          ..securityAnswer = old?.securityAnswer ?? ''
+          ..password = User.hashPassword(type == UserType.admin ? admin : worker);
+        if (old != null) user.securityQuestion = old.securityQuestion;
+        await user.save();
+      }
+      await Db.session.delete(_sessionUserIdKey);
+    });
+    logout();
   }
 
   /// Re-saves a password kept in the old weak format using salted SHA-256,
@@ -65,7 +82,7 @@ class AuthService extends ChangeNotifier {
     if (userId == null) return;
     final usersBox = Db.users;
     final user = usersBox.get(userId);
-    if (user != null) {
+    if (user != null && !needsSetup) {
       currentUser = user;
       notifyListeners();
     }
@@ -80,6 +97,7 @@ class AuthService extends ChangeNotifier {
             u.username == username &&
             (userType == null || u.userType == userType),
       );
+      if (needsSetup && user.userType != UserType.admin) return false;
       if (User.verifyPassword(password, user.password)) {
         await _upgradeLegacyHash(user, password);
         currentUser = user;
@@ -100,7 +118,7 @@ class AuthService extends ChangeNotifier {
   Future<bool> loginAsRole(String password,
       {required UserType userType}) async {
     try {
-      if (loginLockSeconds > 0) return false;
+      if (loginLockSeconds > 0 || (needsSetup && userType == UserType.worker)) return false;
       final user = Db.users.values.firstWhere(
         (candidate) => candidate.userType == userType,
       );
@@ -124,6 +142,7 @@ class AuthService extends ChangeNotifier {
   }
 
   void logout() {
+    CartService().clearCart();
     currentUser = null;
     final session = Db.session;
     session.delete(_sessionUserIdKey);
@@ -148,8 +167,8 @@ class AuthService extends ChangeNotifier {
     }
 
     // Validate password requirements
-    if (newPassword.length < 6) {
-      throw Exception('Password must be at least 6 characters long');
+    if (!validNewPassword(newPassword)) {
+      throw Exception('Use at least 6 letters or digits and avoid default passwords.');
     }
     if (!RegExp(r'^[a-zA-Z0-9]+$').hasMatch(newPassword)) {
       throw Exception(
@@ -202,6 +221,10 @@ class AuthService extends ChangeNotifier {
       (user) => user.userType == UserType.admin,
       orElse: () => throw Exception('Admin account not found'),
     );
+    if (!isAdmin && (admin.securityAnswer.trim().isEmpty ||
+        admin.securityAnswer.trim().toLowerCase() == 'buddy')) {
+      throw StateError('Recovery is disabled. Set a personal answer in Settings after admin sign-in.');
+    }
     return admin.securityQuestion;
   }
 
@@ -216,12 +239,12 @@ class AuthService extends ChangeNotifier {
     if (!User.verifyPassword(currentPassword, currentUser!.password)) {
       throw Exception('Current password is incorrect');
     }
-    if (question.trim().isEmpty || answer.trim().isEmpty) {
+    if (question.trim().isEmpty || answer.trim().isEmpty || answer.trim().toLowerCase() == 'buddy') {
       throw Exception('Choose a question and enter its answer');
     }
     currentUser!
       ..securityQuestion = question.trim()
-      ..securityAnswer = answer.trim();
+      ..securityAnswer = User.hashPassword(answer.trim().toLowerCase());
     await currentUser!.save();
     notifyListeners();
   }
@@ -230,8 +253,8 @@ class AuthService extends ChangeNotifier {
   /// This is used for forgot password functionality
   Future<void> resetAdminPassword(
       String securityAnswer, String newPassword) async {
-    if (newPassword.length < 6) {
-      throw Exception('Password must be at least 6 characters long');
+    if (!validNewPassword(newPassword)) {
+      throw Exception('Use at least 6 letters or digits and avoid default passwords.');
     }
 
     final usersBox = Db.users;
@@ -245,7 +268,10 @@ class AuthService extends ChangeNotifier {
     final answer = securityAnswer.trim().toLowerCase();
     final matches = usersBox.values.where((u) =>
         u.userType == UserType.admin &&
-        u.securityAnswer.trim().toLowerCase() == answer);
+        answer != 'buddy' &&
+        (User.isLegacyHash(u.securityAnswer)
+          ? u.securityAnswer.trim().toLowerCase() == answer
+          : User.verifyPassword(answer, u.securityAnswer)));
     if (answer.isEmpty || matches.isEmpty) {
       if (++_resetFailures >= _maxAttempts) {
         _resetFailures = 0;

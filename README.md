@@ -48,7 +48,7 @@ Billit is a point-of-sale and retail management app for billing, inventory, GST,
 
 ### Accounts and access
 
-- Admin and worker accounts are seeded on first launch.
+- Set up admin and worker accounts on first launch.
 - Admins have access to the Archive area for expenses, payroll, backups, customer lookup, and account tools. Workers see the Billing, Products, and Reports tabs, with daily reports.
 
 ## Requirements
@@ -81,14 +81,9 @@ Billit is a point-of-sale and retail management app for billing, inventory, GST,
    flutter run -d <device-id>
    ```
 
-On first launch, the app creates these local accounts:
+On first launch, choose separate local admin and worker passwords. On upgrade, the admin signs in first if an account still has its original default password. Replace those defaults and configure a personal recovery answer in Settings. Recovery stays disabled until a personal answer is configured.
 
-| Role | Username | Initial password |
-| --- | --- | --- |
-| Admin | `admin` | `admin123` |
-| Worker | `worker` | `worker123` |
-
-These are default credentials for a new local installation. Change the admin password after signing in, and do not use these credentials for a shared or production deployment.
+Automatic Drive backups run at startup, resume and periodically while Billit is open and connected. The backup screen shows the latest successful backup. Safety copies are listed separately from the regular backups used for Restore Latest.
 
 ## Development
 

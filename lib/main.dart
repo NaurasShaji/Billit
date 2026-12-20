@@ -1,3 +1,5 @@
+import 'package:billit/services/payroll.dart';
+import 'package:billit/services/backup_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -25,6 +27,12 @@ Future<void> main() async {
 
 Future<void> _startApp() async {
   await prepareAppData();
+  if (!Db.meta.containsKey('payroll_linked_v2')) {
+    await Db.transaction(() async {
+      await linkLegacyPayroll();
+      await Db.meta.put('payroll_linked_v2', true);
+    });
+  }
   final settings = Db.settings;
 
   // Initialize Drive sync service and attempt auto sign-in
@@ -39,6 +47,7 @@ Future<void> _startApp() async {
   );
 
   runApp(const MyApp());
+  BackupService.instance.start();
 }
 
 class _LegacyImportFailedApp extends StatelessWidget {
@@ -135,7 +144,7 @@ Future<void> prepareAppData() async {
   await setDefaultSetting('invoice_prefix', 'INV');
   await setDefaultSetting('next_invoice_number', 1);
 
-  await AuthService().ensureSeedUsers();
+
 }
 
 Color _themeSeedColor(String theme) {
@@ -535,7 +544,9 @@ class AppWrapper extends StatelessWidget {
       },
       child: Consumer<AuthService>(
         builder: (_, auth, __) =>
-            auth.currentUser == null ? const LoginScreen() : const HomeScreen(),
+            auth.firstLaunch || (auth.isAdmin && auth.needsSetup)
+                ? const AccountSetupScreen()
+                : auth.currentUser == null ? const LoginScreen() : const HomeScreen(),
       ),
     );
   }

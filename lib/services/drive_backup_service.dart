@@ -218,14 +218,20 @@ class DriveBackupService {
   Future<List<DriveFileEntry>> listBackups({int pageSize = 20}) async {
     final api = await _getDriveApi();
     final folderId = await _ensureBackupFolderId(api);
-    final res = await api.files.list(
+    final files = <drive.File>[];
+    String? token;
+    do {
+      final res = await api.files.list(
+      pageToken: token,
       q: "'${folderId.replaceAll("'", "\\'")}' in parents and mimeType='application/json' and trashed=false",
       orderBy: 'modifiedTime desc',
       spaces: 'drive',
-      $fields: 'files(id, name, modifiedTime, size)',
+      $fields: 'nextPageToken,files(id, name, modifiedTime, size)',
       pageSize: pageSize,
     );
-    final files = res.files ?? <drive.File>[];
+      files.addAll(res.files ?? <drive.File>[]);
+      token = res.nextPageToken;
+    } while (token != null && token.isNotEmpty);
     return files
         .where((f) => f.id != null && f.name != null)
         .map((f) => DriveFileEntry(
