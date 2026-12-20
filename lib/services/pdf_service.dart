@@ -467,7 +467,7 @@ class PdfService {
         case 'product':
           return item.productName;
         case 'hsn':
-          return item.hsnCode.isNotEmpty ? item.hsnCode : (product?.hsnCode ?? '-');
+          return (item.nameAtSale != null || item.hsnCode.isNotEmpty) ? item.hsnCode : (product?.hsnCode ?? '-');
         case 'quantity':
           return qtyText(item.qty);
         case 'unit':

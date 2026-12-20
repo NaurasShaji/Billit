@@ -13,6 +13,7 @@ class BackupService with WidgetsBindingObserver {
   Timer? _timer;
   bool _busy = false;
   bool restoring = false;
+  bool get busy => _busy || restoring;
 
   void start() {
     if (_timer != null) return;

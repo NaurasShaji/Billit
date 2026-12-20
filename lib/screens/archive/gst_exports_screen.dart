@@ -460,7 +460,7 @@ class _GstExportsScreenState extends State<GstExportsScreen> {
             sale.customerName,
             sale.customerGstin,
             item.productName,
-            item.hsnCode.isNotEmpty
+            (item.nameAtSale != null || item.hsnCode.isNotEmpty)
                 ? item.hsnCode
                 : (products.get(item.productId)?.hsnCode ?? ''),
             item.qty,

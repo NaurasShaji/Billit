@@ -1,3 +1,8 @@
+import 'package:billit/data/schema.dart';
+import 'package:billit/screens/tabs/billing_tab.dart';
+import 'package:billit/services/invoice_template_service.dart';
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import 'package:billit/data/database.dart';
 import 'package:billit/models/models.dart';
 import 'package:billit/services/auth_service.dart';
@@ -48,6 +53,107 @@ void main() {
   tearDown(() {
     CartService().clearCart();
     Db.close();
+  });
+
+  Future<void> showBilling(WidgetTester tester, {double width = 420}) async {
+    await tester.binding.setSurfaceSize(Size(width, 950));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(ChangeNotifierProvider<AuthService>.value(
+      value: auth,
+      child: const MaterialApp(home: BillingTab()),
+    ));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('overstock text and a blank price prevent checkout', (tester) async {
+    CartService().addItem(line());
+    await showBilling(tester);
+    final fields = find.byType(TextFormField);
+    expect(fields, findsNWidgets(2));
+    await tester.ensureVisible(fields.last);
+    await tester.enterText(fields.last, '10');
+    await tester.pump();
+    expect(tester.state<FormState>(find.byType(Form)).validate(), isFalse);
+    expect(CartService().items.single.qty, 1);
+    await tester.enterText(fields.last, '2');
+    await tester.pump();
+    expect(tester.state<FormState>(find.byType(Form)).validate(), isTrue);
+    await tester.enterText(fields.first, '');
+    await tester.pump();
+    expect(tester.state<FormState>(find.byType(Form)).validate(), isFalse);
+    expect(CartService().items.single.sellingPrice, 100);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('a deleted product stays visible in a mounted cart', (tester) async {
+    CartService().addItem(line());
+    await showBilling(tester);
+    await Db.products.delete('p');
+    await tester.pumpAndSettle();
+    expect(find.text('Unavailable. Remove before checkout.'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('turning GST off removes tax on a retained billing tab', (tester) async {
+    await Db.settings.put('gst_enabled', true);
+    await Db.settings.put('gst_rate', 18.0);
+    CartService().addItem(line());
+    await showBilling(tester, width: 1350);
+    final toggle = find.text('Apply GST');
+    await tester.ensureVisible(toggle);
+    await tester.pumpAndSettle();
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(find.text('CGST'), findsOneWidget);
+    await Db.settings.put('gst_enabled', false);
+    await tester.pumpAndSettle();
+    expect(toggle, findsNothing);
+    expect(find.text('CGST'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('worker billing hides margin and invoice changes', (tester) async {
+    await saveInvoice(auth, invoice(totals([line()], 0)));
+    auth.logout();
+    await auth.loginAsRole('Counter42', userType: UserType.worker);
+    CartService().addItem(line());
+    await showBilling(tester, width: 1350);
+    expect(find.text('Estimated profit'), findsNothing);
+    expect(find.byTooltip('Delete invoice'), findsNothing);
+    expect(find.byTooltip('Edit invoice'), findsNothing);
+    expect(find.byTooltip('Print invoice'), findsWidgets);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  test('a v1 shop upgrades exactly once without rewriting historic sales', () async {
+    await saveInvoice(auth, invoice(totals([line()], 0)));
+    final db = Db.instance.db;
+    db.execute('DROP INDEX payroll_payment');
+    db.execute('ALTER TABLE expenses DROP COLUMN employee_id');
+    db.execute('ALTER TABLE expenses DROP COLUMN pay_period');
+    db.execute('ALTER TABLE sale_items DROP COLUMN product_name');
+    db.execute('PRAGMA user_version = 1');
+    migrateSchema(db);
+    db.execute("UPDATE products SET name = 'Tea'");
+    migrateSchema(db);
+    expect(db.select('SELECT product_name FROM sale_items').single['product_name'], 'Soap');
+    expect(db.select('SELECT total_amount FROM sales').single['total_amount'], 100);
+    expect(db.select('PRAGMA user_version').single.values.first, schemaVersion);
+    expect(db.select('PRAGMA foreign_key_check'), isEmpty);
+  });
+
+  test('every paper size renders tax and normal copies without changing the sale', () async {
+    final sale = invoice(totals([line(qty: 0.125, price: 1234.56)], 1, gst: true))
+      ..gstEnabled = true;
+    final before = sale.toJson();
+    for (final size in InvoiceTemplateService.paperSizes) {
+      for (final tax in [false, true]) {
+        final result = await PdfService.buildInvoicePdf(sale,
+          includeGST: tax, templateOverride: InvoiceTemplateService.defaults(size));
+        expect(String.fromCharCodes(result.bytes.take(5)), '%PDF-', reason: size);
+        expect(sale.toJson(), before);
+      }
+    }
   });
 
   test('default recovery is disabled and custom recovery survives sign out', () async {

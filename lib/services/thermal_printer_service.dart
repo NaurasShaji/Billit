@@ -400,7 +400,7 @@ class ThermalPrinterService {
         final rowValues = <String, String>{
           'serial': '${i + 1}',
           'product': item.productName,
-          'hsn': item.hsnCode.isNotEmpty
+          'hsn': (item.nameAtSale != null || item.hsnCode.isNotEmpty)
               ? item.hsnCode
               : (product?.hsnCode ?? '-'),
           'quantity': quantityText(item.qty),
@@ -627,7 +627,7 @@ class ThermalPrinterService {
         'serial': '${itemIndex + 1}',
         'product': item.productName,
         'hsn':
-            item.hsnCode.isNotEmpty ? item.hsnCode : (product?.hsnCode ?? '-'),
+            (item.nameAtSale != null || item.hsnCode.isNotEmpty) ? item.hsnCode : (product?.hsnCode ?? '-'),
         'quantity': quantityText(item.qty),
         'unit': item.unitLabel,
         'rate': _formatRupees(item.sellingPrice),

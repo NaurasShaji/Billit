@@ -71,8 +71,8 @@ class _BackupRestoreTabState extends State<BackupRestoreTab>
     // Try silent sign-in first. Network or account problems here must not
     // surface as an unhandled error; the user can still sign in manually.
     try {
-      await DriveBackupService.instance.signIn(interactive: false);
-      if (mounted) {
+      final account = await DriveBackupService.instance.signIn(interactive: false);
+      if (account != null && mounted) {
         await _refreshDriveBackups();
         await _maybeRunAutoBackup();
       }
@@ -129,7 +129,11 @@ class _BackupRestoreTabState extends State<BackupRestoreTab>
 
     if (_isRestoring || _isBackingUp || _isSigningIn) return;
     final auth = context.read<AuthService>();
-    if (!auth.isAdmin || BackupService.instance.restoring) return;
+    if (!auth.isAdmin) return;
+    if (BackupService.instance.busy) {
+      _showErrorSnackbar('A backup is running. Try again when it finishes.');
+      return;
+    }
     BackupService.instance.restoring = true;
     final revision = Db.instance.revision;
     setState(() => _isRestoring = true);
@@ -150,20 +154,15 @@ class _BackupRestoreTabState extends State<BackupRestoreTab>
       if (!mounted || !auth.isAdmin) return;
       try {
         await BackupService.restoreData(data, revision);
-      } on PersistenceFailure {
+      } on PersistenceFailure catch (error) {
+        // SQLite already committed. Never allow the previous session to continue.
         auth.logout();
-        rethrow;
+        if (!mounted) return;
+        _showErrorSnackbar('Restored in memory. $error');
+        Navigator.of(context).popUntil((route) => route.isFirst);
+        return;
       }
       auth.logout();
-      if (!mounted) return;
-      // Restored account records may differ from the currently signed-in user.
-      // Force a fresh login against the restored credentials.
-
-      try {
-        await _refreshDriveBackups();
-      } catch (_) {
-        // Restore has committed; listing backups is a separate operation.
-      }
       if (!mounted) return;
       _showSuccessSnackbar(
         'Data restored. A pre-restore safety backup was saved to Google Drive. Sign in again to continue.',

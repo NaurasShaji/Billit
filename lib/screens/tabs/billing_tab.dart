@@ -414,7 +414,7 @@ class _BillingTabState extends State<BillingTab> with TickerProviderStateMixin {
     if (_canAddToCart(product, increment)) {
       final item = SaleItem()
         ..nameAtSale = product.name
-      ..productId = product.id
+        ..productId = product.id
         ..qty = increment
         ..sellingPrice = product.sellingPrice
         ..costPrice = product.costPrice

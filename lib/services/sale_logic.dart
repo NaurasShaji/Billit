@@ -87,7 +87,9 @@ class SaleTotals {
       weights.add(gross);
       _gross += gross;
       line.subtotal = gross / 100;
-      line.nameAtSale ??= p?.name;
+      if (!editing || line.nameAtSale == null) {
+        line.nameAtSale = p?.name ?? item.nameAtSale;
+      }
       if (!editing || item.nameAtSale == null && item.hsnCode.isEmpty) {
         line.hsnCode = p?.hsnCode ?? item.hsnCode;
       }

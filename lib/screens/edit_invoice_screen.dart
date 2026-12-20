@@ -87,12 +87,18 @@ class _EditInvoiceScreenState extends State<EditInvoiceScreen>
       inclusive: widget.sale.gstInclusive, interstate: widget.sale.interstateSale,
       defaultRate: widget.sale.gstRate, editing: true, strict: strict);
   double get _currentSubtotal => _calculate().subtotal;
-  double get _currentTaxable => _calculate().taxable;
-  double get _currentCgst => _calculate().cgst;
-  double get _currentSgst => _calculate().sgst;
-  double get _currentIgst => _calculate().igst;
-  double get _currentTotal => _calculate().total;
-  double get _currentProfit => _calculate().profit;
+  double get _currentTaxable => widget.isViewOnly
+      ? widget.sale.taxableAmount : _calculate().taxable;
+  double get _currentCgst => widget.isViewOnly
+      ? widget.sale.cgstAmount : _calculate().cgst;
+  double get _currentSgst => widget.isViewOnly
+      ? widget.sale.sgstAmount : _calculate().sgst;
+  double get _currentIgst => widget.isViewOnly
+      ? widget.sale.igstAmount : _calculate().igst;
+  double get _currentTotal => widget.isViewOnly
+      ? widget.sale.totalAmount : _calculate().total;
+  double get _currentProfit => widget.isViewOnly
+      ? widget.sale.profit : _calculate().profit;
 
   /// Quantity of [productId] that was on the invoice before editing. The
   /// database stock already has this deducted.
@@ -122,7 +128,7 @@ class _EditInvoiceScreenState extends State<EditInvoiceScreen>
             const SizedBox(width: 12),
             Expanded(
               child: Text(
-                  'Cannot add $productName. Only ${availableStock.toStringAsFixed(1)} units available.'),
+                  'Cannot add $productName. Only ${quantityText(availableStock)} units available.'),
             ),
           ],
         ),
@@ -206,8 +212,19 @@ class _EditInvoiceScreenState extends State<EditInvoiceScreen>
       ),
     );
 
-    if (confirmed == true) {
-      generateInvoice(widget.sale);
+    if (confirmed != true || !mounted) return;
+    try {
+      final completed = await _invoiceService.printThermalInvoice(widget.sale);
+      if (!completed && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Invoice output cancelled or unavailable.')),
+        );
+      }
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not output invoice: $error')),
+      );
     }
   }
 
