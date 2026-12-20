@@ -131,3 +131,7 @@ flutter build apk --release
 If an already-installed Android launcher continues showing the previous icon,
 uninstall the old Billit app before installing the newly built APK. Some launchers
 cache application icons.
+
+## Android updates
+
+The manual GitHub release workflow uses the existing keystore. Configure repository secrets BILLIT_KEYSTORE_BASE64 (the original keystore encoded as base64), CM_KEYSTORE_PASSWORD, CM_KEY_ALIAS and CM_KEY_PASSWORD. It stops when these are missing. Codemagic and local Gradle signing settings remain unchanged. Previously generated temporary keys cannot be recovered from an APK. Back up and verify shop data before changing installations.

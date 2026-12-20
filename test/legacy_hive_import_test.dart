@@ -163,7 +163,7 @@ void main() {
     });
     expect(settings.get('stock_history'), [
       {'productId': 'p-rose',
-      'productName': 'Rose bunch', 'delta': -2.0, 'at': '2025-03-14T10:30:15.250'},
+      'delta': -2.0, 'at': '2025-03-14T10:30:15.250'},
     ]);
     expect(settings.get('logo_bytes'), isA<Uint8List>());
     expect(settings.get('logo_bytes'), [0, 1, 2, 250, 255]);

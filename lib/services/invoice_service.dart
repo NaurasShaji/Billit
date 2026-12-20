@@ -39,7 +39,7 @@ class InvoiceService {
   }
 
   // Generate and print/share invoice
-  Future<void> generateInvoice(
+  Future<bool> generateInvoice(
     Sale sale, {
     bool useThermalPrinter = false,
     bool includeHeader = true,
@@ -52,13 +52,13 @@ class InvoiceService {
         (InvoiceTemplateService.selected == 'A4' ||
             InvoiceTemplateService.selected == 'A5')) {
       // Full-page formats are exported through the PDF print/share flow.
-      await PdfService.generateInvoice(sale, share: sharePdf);
+      return PdfService.generateInvoice(sale, share: sharePdf);
     } else if (useThermalPrinter) {
       // Thermal formats use the selected 58mm or 80mm ESC/POS layout.
-      await _thermalPrinter.printInvoice(sale);
+      return _thermalPrinter.printInvoice(sale);
     } else {
       // Generate PDF for sharing
-      await PdfService.generateInvoice(
+      return PdfService.generateInvoice(
         sale,
         thermalSize: thermalSize,
         includeHeader: includeHeader,
@@ -73,8 +73,7 @@ class InvoiceService {
   Future<bool> printThermalInvoice(Sale sale) async {
     if (InvoiceTemplateService.selected == 'A4' ||
         InvoiceTemplateService.selected == 'A5') {
-      await PdfService.generateInvoice(sale);
-      return true;
+      return PdfService.generateInvoice(sale);
     }
     return _thermalPrinter.printInvoice(sale);
   }

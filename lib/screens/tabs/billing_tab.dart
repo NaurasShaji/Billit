@@ -1564,7 +1564,8 @@ class _BillingTabState extends State<BillingTab> with TickerProviderStateMixin {
 
       if (printOption == PrintOption.thermal) {
         // Generate thermal printer format
-        await invoiceService.generateInvoice(sale, useThermalPrinter: true);
+        final sent = await invoiceService.generateInvoice(sale, useThermalPrinter: true);
+        if (!sent) throw StateError('Print failed or cancelled. Check the selected printer and retry from history.');
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
@@ -1572,7 +1573,7 @@ class _BillingTabState extends State<BillingTab> with TickerProviderStateMixin {
                 children: [
                   Icon(Icons.check_circle, color: Colors.white),
                   SizedBox(width: 12),
-                  Text('Thermal format generated successfully!'),
+                  Text('Invoice output completed'),
                 ],
               ),
               backgroundColor: _successColor,
@@ -1628,11 +1629,12 @@ class _BillingTabState extends State<BillingTab> with TickerProviderStateMixin {
           ),
         );
         if (sharePdf == null) return;
-        await PdfService.generateInvoice(
+        final completed = await PdfService.generateInvoice(
           sale,
           includeGST: includeGst,
           share: sharePdf,
         );
+        if (!completed) return;
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(

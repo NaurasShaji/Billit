@@ -21,3 +21,5 @@ jobs:
       - run: flutter analyze --no-fatal-infos --no-fatal-warnings
       - run: flutter test --reporter expanded
         if: success() || failure()
+      - run: flutter build apk --debug
+        if: success() && github.event_name == 'push'
