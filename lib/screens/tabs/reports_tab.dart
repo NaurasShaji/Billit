@@ -1,3 +1,4 @@
+import 'package:billit/services/sale_logic.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
@@ -676,20 +677,20 @@ class _ReportsTabState extends State<ReportsTab>
 
     final productStats = <String, Map<String, dynamic>>{};
     for (final sale in mSales) {
-      for (final item in sale.items) {
+      for (final item in reportedLines(sale)) {
         final productName = item.productName;
-        if (productStats.containsKey(productName)) {
-          productStats[productName]!['totalQuantity'] =
-              (productStats[productName]!['totalQuantity'] as double) +
+        if (productStats.containsKey(item.productId)) {
+          productStats[item.productId]!['totalQuantity'] =
+              (productStats[item.productId]!['totalQuantity'] as double) +
                   item.quantity;
-          productStats[productName]!['totalRevenue'] =
-              (productStats[productName]!['totalRevenue'] as double) +
+          productStats[item.productId]!['totalRevenue'] =
+              (productStats[item.productId]!['totalRevenue'] as double) +
                   item.totalAmount;
-          productStats[productName]!['totalProfit'] =
-              (productStats[productName]!['totalProfit'] as double) +
+          productStats[item.productId]!['totalProfit'] =
+              (productStats[item.productId]!['totalProfit'] as double) +
                   item.profit;
         } else {
-          productStats[productName] = {
+          productStats[item.productId] = {
             'productName': productName,
             'totalQuantity': item.quantity,
             'totalRevenue': item.totalAmount,
@@ -875,20 +876,20 @@ class _ReportsTabState extends State<ReportsTab>
 
     final productStats = <String, Map<String, dynamic>>{};
     for (final sale in ySales) {
-      for (final item in sale.items) {
+      for (final item in reportedLines(sale)) {
         final productName = item.productName;
-        if (productStats.containsKey(productName)) {
-          productStats[productName]!['totalQuantity'] =
-              (productStats[productName]!['totalQuantity'] as double) +
+        if (productStats.containsKey(item.productId)) {
+          productStats[item.productId]!['totalQuantity'] =
+              (productStats[item.productId]!['totalQuantity'] as double) +
                   item.quantity;
-          productStats[productName]!['totalRevenue'] =
-              (productStats[productName]!['totalRevenue'] as double) +
+          productStats[item.productId]!['totalRevenue'] =
+              (productStats[item.productId]!['totalRevenue'] as double) +
                   item.totalAmount;
-          productStats[productName]!['totalProfit'] =
-              (productStats[productName]!['totalProfit'] as double) +
+          productStats[item.productId]!['totalProfit'] =
+              (productStats[item.productId]!['totalProfit'] as double) +
                   item.profit;
         } else {
-          productStats[productName] = {
+          productStats[item.productId] = {
             'productName': productName,
             'totalQuantity': item.quantity,
             'totalRevenue': item.totalAmount,

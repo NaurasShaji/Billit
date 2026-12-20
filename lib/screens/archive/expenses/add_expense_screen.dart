@@ -1,3 +1,4 @@
+import 'package:billit/services/sale_logic.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:uuid/uuid.dart';
@@ -227,7 +228,7 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
                             style: const TextStyle(
                                 fontSize: 16, fontWeight: FontWeight.w500),
                             validator: (value) {
-                              final v = double.tryParse((value ?? '').trim());
+                              final v = finiteNumber((value ?? '').trim());
                               return (v == null || v <= 0)
                                   ? 'Please enter a valid amount'
                                   : null;
@@ -512,7 +513,7 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
         id: const Uuid().v4(),
         date: DateTime.now(),
         category: _selectedCategory!,
-        amount: double.tryParse(_amountController.text.trim()) ?? 0,
+        amount: finiteNumber(_amountController.text.trim()) ?? 0,
         description: _descriptionController.text.trim(),
       );
       await Db.expenses.put(expense.id, expense);

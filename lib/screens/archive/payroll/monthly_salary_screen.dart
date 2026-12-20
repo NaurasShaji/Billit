@@ -1,3 +1,4 @@
+import 'package:billit/services/sale_logic.dart';
 import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 import 'package:intl/intl.dart';
@@ -417,7 +418,7 @@ class MonthlySalaryScreen extends StatelessWidget {
     EntityStore<Expense> expBox,
     NumberFormat currency,
   ) async {
-    final amount = double.tryParse(controller.text.trim());
+    final amount = finiteNumber(controller.text.trim());
 
     if (amount == null || amount <= 0) {
       ScaffoldMessenger.of(context).showSnackBar(

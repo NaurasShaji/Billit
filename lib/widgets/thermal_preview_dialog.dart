@@ -196,7 +196,7 @@ class ThermalPreviewDialog extends StatelessWidget {
 
   Map<String, String> _itemValues(int index, SaleItem item, Product? product) => {
     'serial': '${index + 1}',
-    'product': product?.name ?? 'Unknown Product',
+    'product': item.productName,
     'hsn': item.hsnCode.isNotEmpty ? item.hsnCode : (product?.hsnCode ?? '-'),
     'quantity': item.qty.toString(),
     'unit': item.unitLabel,

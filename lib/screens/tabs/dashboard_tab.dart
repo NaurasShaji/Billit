@@ -1,3 +1,4 @@
+import 'package:billit/services/sale_logic.dart';
 import 'dart:ui' show FontFeature;
 
 import 'package:flutter/material.dart';
@@ -216,9 +217,9 @@ class _DashboardTabState extends State<DashboardTab> {
                 if (!range.contains(sale.date)) continue;
                 byMethod[sale.payment] =
                     (byMethod[sale.payment] ?? 0) + sale.totalAmount;
-                for (final item in sale.items) {
+                for (final item in reportedLines(sale)) {
                   final sold = byProduct.putIfAbsent(item.productId, () => _Sold());
-                  sold.revenue += item.subtotal;
+                  sold.revenue += item.totalAmount;
                   sold.qty += item.qty;
                   sold.unit = item.unitLabel;
                 }

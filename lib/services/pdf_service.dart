@@ -439,7 +439,7 @@ class PdfService {
         case 'serial':
           return '${i + 1}';
         case 'product':
-          return product?.name ?? 'Unknown Product';
+          return item.productName;
         case 'hsn':
           return item.hsnCode.isNotEmpty ? item.hsnCode : (product?.hsnCode ?? '-');
         case 'quantity':
@@ -989,7 +989,7 @@ class PdfService {
         final item = entry.value;
         final product = Db.products.get(item.productId);
         final productName = _truncateText(
-            '$itemNumber. ${product?.name ?? 'Unknown Product'}',
+            '$itemNumber. ${item.productName}',
             is58mm ? 15 : 24);
         final qty =
             _fmtQty(item.qty);
@@ -1392,7 +1392,7 @@ class PdfService {
     final bool isWide = thermalSize == ThermalSize.mm80;
     final bool is58mm = thermalSize == ThermalSize.mm58;
     final product = Db.products.get(item.productId);
-    final productName = product?.name ?? 'Unknown Product';
+    final productName = item.productName;
     final qty = _fmtQty(item.qty);
     final unitLabel =
         item.unitLabel.isNotEmpty ? item.unitLabel : (product?.unit.name ?? '');

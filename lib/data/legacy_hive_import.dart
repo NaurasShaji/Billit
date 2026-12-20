@@ -101,6 +101,11 @@ Future<int> _copyRecords<T>(
   final records = {
     for (final value in box.values.whereType<T>()) idOf(value): value
   };
+  for (final record in records.values.whereType<Sale>()) {
+    for (final item in record.items) {
+      item.nameAtSale ??= Db.products.get(item.productId)?.name;
+    }
+  }
   await store.putAll(records);
   return records.length;
 }

@@ -1,7 +1,10 @@
+import 'package:provider/provider.dart';
+import 'package:billit/services/auth_service.dart';
+import 'package:billit/services/sale_logic.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
-import '../../models/models.dart';
-import '../../services/invoice_service.dart'; // Added import
+import '../models/models.dart';
+import '../services/invoice_service.dart'; // Added import
 import './product_selection_screen.dart';
 import '../widgets/responsive_page.dart';
 import '../data/database.dart';
@@ -59,7 +62,7 @@ class _EditInvoiceScreenState extends State<EditInvoiceScreen>
 
     _discountController.addListener(() {
       setState(() {
-        _discount = double.tryParse(_discountController.text) ?? 0.0;
+        _discount = finiteNumber(_discountController.text) ?? 0.0;
         if (_discount < 0) _discount = 0.0;
         if (_discount > _currentSubtotal) _discount = _currentSubtotal;
       });
@@ -78,68 +81,18 @@ class _EditInvoiceScreenState extends State<EditInvoiceScreen>
     super.dispose();
   }
 
-  double _money(double value) => (value * 100).roundToDouble() / 100;
-  double get _currentSubtotal =>
-      _money(_editedItems.fold(0.0, (a, it) => a + it.subtotal));
-  double _grossAfterDiscount(SaleItem item) {
-    if (_currentSubtotal <= 0) return 0.0;
-    return _money((item.subtotal - _discount * item.subtotal / _currentSubtotal)
-        .clamp(0.0, double.infinity)
-        .toDouble());
-  }
-
-  double _rateForItem(SaleItem item) {
-    if (item.gstRate != null) return item.gstRate!;
-    final productRate =
-        Db.products.get(item.productId)?.gstRate;
-    return productRate ?? widget.sale.gstRate;
-  }
-
-  double _taxableForItem(SaleItem item) {
-    final gross = _grossAfterDiscount(item);
-    if (!widget.sale.gstEnabled || !widget.sale.gstInclusive) return gross;
-    final rate = _rateForItem(item);
-    return rate <= 0 ? gross : _money(gross / (1 + rate / 100.0));
-  }
-
-  double _taxForItem(SaleItem item) {
-    if (!widget.sale.gstEnabled) return 0.0;
-    final gross = _grossAfterDiscount(item);
-    final taxable = _taxableForItem(item);
-    return widget.sale.gstInclusive
-        ? gross - taxable
-        : _money(taxable * _rateForItem(item) / 100.0);
-  }
-
-  double get _currentTaxable => _money(_editedItems.fold<double>(
-      0.0, (sum, item) => sum + _taxableForItem(item)));
-  double get _currentGst => _money(
-      _editedItems.fold<double>(0.0, (sum, item) => sum + _taxForItem(item)));
-  double _lineCgst(SaleItem item) =>
-      widget.sale.gstEnabled && !widget.sale.interstateSale
-          ? _money(_taxForItem(item) / 2)
-          : 0.0;
-  double _lineSgst(SaleItem item) =>
-      widget.sale.gstEnabled && !widget.sale.interstateSale
-          ? _money(_taxForItem(item) - _lineCgst(item))
-          : 0.0;
-  double _lineIgst(SaleItem item) =>
-      widget.sale.gstEnabled && widget.sale.interstateSale
-          ? _taxForItem(item)
-          : 0.0;
-  double get _currentCgst => _money(
-      _editedItems.fold<double>(0.0, (sum, item) => sum + _lineCgst(item)));
-  double get _currentSgst => _money(
-      _editedItems.fold<double>(0.0, (sum, item) => sum + _lineSgst(item)));
-  double get _currentIgst => _money(
-      _editedItems.fold<double>(0.0, (sum, item) => sum + _lineIgst(item)));
-  double get _currentTotal =>
-      _money(widget.sale.gstEnabled && !widget.sale.gstInclusive
-          ? _currentTaxable + _currentGst
-          : _currentSubtotal - _discount);
-  double get _currentCost =>
-      _editedItems.fold(0.0, (a, it) => a + (it.costPrice * it.qty));
-  double get _currentProfit => _currentTaxable - _currentCost;
+  final _form = GlobalKey<FormState>();
+  SaleTotals _calculate({bool strict = false}) => SaleTotals(
+      _editedItems, _discount, gst: widget.sale.gstEnabled,
+      inclusive: widget.sale.gstInclusive, interstate: widget.sale.interstateSale,
+      defaultRate: widget.sale.gstRate, editing: true, strict: strict);
+  double get _currentSubtotal => _calculate().subtotal;
+  double get _currentTaxable => _calculate().taxable;
+  double get _currentCgst => _calculate().cgst;
+  double get _currentSgst => _calculate().sgst;
+  double get _currentIgst => _calculate().igst;
+  double get _currentTotal => _calculate().total;
+  double get _currentProfit => _calculate().profit;
 
   /// Quantity of [productId] that was on the invoice before editing. The
   /// database stock already has this deducted.
@@ -157,7 +110,7 @@ class _EditInvoiceScreenState extends State<EditInvoiceScreen>
 
   bool _canAddMoreToCart(
       Product product, SaleItem? currentItem, double quantityToAdd) {
-    return _getAvailableStock(product, currentItem) >= quantityToAdd;
+    return quantityToAdd > 0 && stockRound(_getAvailableStock(product, currentItem)) >= quantityToAdd;
   }
 
   void _showStockLimitMessage(String productName, double availableStock) {
@@ -201,56 +154,18 @@ class _EditInvoiceScreenState extends State<EditInvoiceScreen>
     setState(() => _isSaving = true);
 
     try {
-      // Stock follows the edit: more units sold take more stock, fewer units
-      // (or removed lines) give it back. The original quantities must be read
-      // here, before the sale below is overwritten with the edited items, and
-      // are saved together with the invoice.
-      final productIds = {
-        ...widget.sale.items.map((i) => i.productId),
-        ..._editedItems.map((i) => i.productId),
-      };
-      final originalQty = {for (final id in productIds) id: _originalQty(id)};
-      final newQty = {for (final id in productIds) id: _editedQty(id)};
-
-      for (final item in _editedItems) {
-        final product = Db.products.get(item.productId);
-        final taxable = _taxableForItem(item);
-        item
-          ..hsnCode = product?.hsnCode ?? item.hsnCode
-          ..gstRate = widget.sale.gstEnabled ? _rateForItem(item) : 0.0
-          ..taxableAmount = taxable
-          ..cgstAmount = _lineCgst(item)
-          ..sgstAmount = _lineSgst(item)
-          ..igstAmount = _lineIgst(item);
-      }
-
-      widget.sale
+      if (widget.isViewOnly || _form.currentState?.validate() != true) return;
+      final auth = context.read<AuthService>();
+      final typed = _discountController.text.trim();
+      _discount = typed.isEmpty ? 0.0 : finiteNumber(typed) ?? -1;
+      final totals = _calculate(strict: true);
+      final sale = Sale.fromJson(widget.sale.toJson())
         ..customerName = _customerNameController.text.trim()
         ..customerPhone = _customerPhoneController.text.trim()
         ..customerGstin = _customerGstinController.text.trim().toUpperCase()
-        ..payment = _selectedPaymentMethod
-        ..items = _editedItems.toList()
-        ..totalAmount = _currentTotal
-        ..totalCost = _currentCost
-        ..profit = _currentProfit
-        ..taxableAmount = _currentTaxable
-        ..cgstAmount = _currentCgst
-        ..sgstAmount = _currentSgst
-        ..igstAmount = _currentIgst
-        ..discount = _discount;
-
-      final sale = widget.sale;
-      await Db.transaction(() async {
-        await sale.save();
-        for (final id in productIds) {
-          final delta = newQty[id]! - originalQty[id]!;
-          if (delta == 0) continue;
-          final product = Db.products.get(id);
-          if (product == null) continue;
-          product.stock = (product.stock - delta).clamp(0, double.infinity);
-          await product.save();
-        }
-      });
+        ..payment = _selectedPaymentMethod;
+      totals.apply(sale);
+      await saveInvoice(auth, sale, original: widget.sale);
 
       if (mounted) {
         _showSuccessMessage('Invoice updated successfully');
@@ -348,7 +263,7 @@ class _EditInvoiceScreenState extends State<EditInvoiceScreen>
             ),
         ],
       ),
-      body: ResponsivePage(
+      body: Form(key: _form, child: ResponsivePage(
           maxWidth: 1100,
           child: SlideTransition(
             position: _slideAnimation,
@@ -382,7 +297,7 @@ class _EditInvoiceScreenState extends State<EditInvoiceScreen>
                 ],
               ),
             ),
-          )),
+          ))),
     );
   }
 
@@ -784,9 +699,9 @@ class _EditInvoiceScreenState extends State<EditInvoiceScreen>
           margin: const EdgeInsets.only(bottom: 16),
           child: ListTile(
             leading: const Icon(Icons.inventory_2_outlined),
-            title: const Text('Product no longer available'),
+            title: Text(item.nameAtSale ?? 'Product no longer available'),
             subtitle: Text(
-                '${item.qty.toStringAsFixed(1)} × ${cur.format(item.sellingPrice)} = ${cur.format(item.subtotal)}'),
+                '${quantityText(item.qty)} × ${cur.format(item.sellingPrice)} = ${cur.format(item.subtotal)}'),
             trailing: widget.isViewOnly
                 ? null
                 : IconButton(
@@ -809,8 +724,8 @@ class _EditInvoiceScreenState extends State<EditInvoiceScreen>
 
   Widget _buildItemCard(SaleItem item, Product product, int index,
       NumberFormat cur, ThemeData theme) {
-    final increment = product.unit == UnitType.kg ? 0.5 : 1.0;
-    final decrement = product.unit == UnitType.kg ? 0.5 : 1.0;
+    final increment = initialQuantity(product, _getAvailableStock(product, item));
+    final decrement = product.unit == UnitType.pcs ? 1.0 : 0.5;
 
     return Container(
       decoration: BoxDecoration(
@@ -844,7 +759,7 @@ class _EditInvoiceScreenState extends State<EditInvoiceScreen>
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        product.name,
+                        item.productName,
                         style: const TextStyle(
                           fontWeight: FontWeight.w600,
                           fontSize: 16,
@@ -896,7 +811,9 @@ class _EditInvoiceScreenState extends State<EditInvoiceScreen>
                               color: Colors.grey.withValues(alpha: 0.3)),
                         ),
                         child: TextFormField(
-                          initialValue: item.sellingPrice.toStringAsFixed(2),
+                          key: ObjectKey(item),
+                          validator: priceError,
+                          initialValue: item.sellingPrice.toString(),
                           keyboardType: const TextInputType.numberWithOptions(
                               decimal: true),
                           decoration: const InputDecoration(
@@ -909,7 +826,8 @@ class _EditInvoiceScreenState extends State<EditInvoiceScreen>
                           readOnly: widget.isViewOnly,
                           onChanged: (value) {
                             setState(() {
-                              final newPrice = double.tryParse(value) ?? 0.0;
+                              if (priceError(value) != null) return;
+                              final newPrice = double.parse(value);
                               item.sellingPrice = newPrice;
                               item.subtotal = item.qty * newPrice;
                             });
@@ -948,8 +866,7 @@ class _EditInvoiceScreenState extends State<EditInvoiceScreen>
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 12),
                         child: Text(
-                          item.qty.toStringAsFixed(
-                              product.unit == UnitType.kg ? 1 : 0),
+                          quantityText(item.qty),
                           style: const TextStyle(fontWeight: FontWeight.w600),
                         ),
                       ),
@@ -977,7 +894,7 @@ class _EditInvoiceScreenState extends State<EditInvoiceScreen>
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Text(
-                  '${item.qty.toStringAsFixed(product.unit == UnitType.kg ? 1 : 0)} ${product.unit.name}',
+                  '${quantityText(item.qty)} ${product.unit.name}',
                   style: TextStyle(
                     color: Colors.grey[600],
                     fontSize: 14,
@@ -1067,7 +984,7 @@ class _EditInvoiceScreenState extends State<EditInvoiceScreen>
                     readOnly: widget.isViewOnly,
                     onChanged: (value) {
                       setState(() {
-                        _discount = double.tryParse(value) ?? 0.0;
+                        _discount = finiteNumber(value) ?? 0.0;
                         if (_discount < 0) _discount = 0.0;
                         if (_discount > _currentSubtotal) {
                           _discount = _currentSubtotal;
@@ -1145,7 +1062,7 @@ class _EditInvoiceScreenState extends State<EditInvoiceScreen>
               _buildSummaryRow('Total', cur.format(_currentTotal),
                   isTotal: true, theme: theme),
               const SizedBox(height: 8),
-              _buildSummaryRow('Profit', cur.format(_currentProfit),
+              if (context.read<AuthService>().isAdmin) _buildSummaryRow('Profit', cur.format(_currentProfit),
                   isProfit: true),
             ],
           ),
@@ -1237,7 +1154,7 @@ class _EditInvoiceScreenState extends State<EditInvoiceScreen>
 
     if (selectedProduct != null && selectedProduct is Product) {
       final p = selectedProduct;
-      final increment = p.unit == UnitType.kg ? 0.5 : 1.0;
+      final increment = initialQuantity(p, _getAvailableStock(p, null));
 
       if (!mounted) return;
       final existing =

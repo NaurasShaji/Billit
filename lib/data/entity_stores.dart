@@ -121,7 +121,7 @@ class _SaleStore extends EntityStore<Sale> {
   static const _insertItem = 'INSERT INTO sale_items (sale_id, position, '
       'product_id, qty, selling_price, cost_price, subtotal, unit_label, '
       'hsn_code, gst_rate, taxable_amount, cgst_amount, sgst_amount, '
-      'igst_amount) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)';
+      'igst_amount, product_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)';
 
   @override
   String _idOf(Sale value) => value.id;
@@ -173,6 +173,7 @@ class _SaleStore extends EntityStore<Sale> {
         item.cgstAmount,
         item.sgstAmount,
         item.igstAmount,
+        item.nameAtSale,
       ]);
     }
   }
@@ -208,6 +209,7 @@ class _SaleStore extends EntityStore<Sale> {
     for (final row in rows) {
       _cache[row['sale_id'] as String]?.items.add(SaleItem()
         ..productId = row['product_id'] as String
+        ..nameAtSale = row['product_name'] as String?
         ..qty = _real(row['qty'])
         ..sellingPrice = _real(row['selling_price'])
         ..costPrice = _real(row['cost_price'])
@@ -226,14 +228,15 @@ class _SaleStore extends EntityStore<Sale> {
 class _ExpenseStore extends EntityStore<Expense> {
   _ExpenseStore(AppDatabase owner)
       : super._(owner, 'expenses',
-            const ['date', 'category', 'amount', 'description']);
+            const ['date', 'category', 'amount', 'description', 'employee_id', 'pay_period']);
 
   @override
   String _idOf(Expense value) => value.id;
 
   @override
   List<Object?> _toRow(Expense e) =>
-      [e.date.millisecondsSinceEpoch, e.category, e.amount, e.description];
+      [e.date.millisecondsSinceEpoch, e.category, e.amount, e.description,
+            e.employeeId, e.payPeriod];
 
   @override
   Expense _fromRow(Row row) => Expense(
@@ -242,6 +245,8 @@ class _ExpenseStore extends EntityStore<Expense> {
         category: row['category'] as String,
         amount: _real(row['amount']),
         description: row['description'] as String,
+        employeeId: row['employee_id'] as String?,
+        payPeriod: row['pay_period'] as String?,
       );
 }
 

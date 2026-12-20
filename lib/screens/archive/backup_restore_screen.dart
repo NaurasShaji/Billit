@@ -1199,6 +1199,7 @@ class _BackupRestoreTabState extends State<BackupRestoreTab>
                 'items': s.items
                     .map((it) => {
                           'productId': it.productId,
+                          'productName': it.nameAtSale,
                           'qty': it.qty,
                           'sellingPrice': it.sellingPrice,
                           'costPrice': it.costPrice,
@@ -1238,6 +1239,8 @@ class _BackupRestoreTabState extends State<BackupRestoreTab>
                 'category': e.category,
                 'amount': e.amount,
                 'description': e.description,
+                'employeeId': e.employeeId,
+                'payPeriod': e.payPeriod,
               })
           .toList(),
       'employees': employeesBox.values
@@ -1321,6 +1324,8 @@ class _BackupRestoreTabState extends State<BackupRestoreTab>
         ..items = ((s['items'] as List?) ?? const [])
             .map((it) => SaleItem()
               ..productId = it['productId'] as String
+              ..nameAtSale = it['productName'] as String? ??
+                  productsBox.get(it['productId'])?.name
               ..qty = (it['qty'] as num).toDouble()
               ..sellingPrice = (it['sellingPrice'] as num).toDouble()
               ..costPrice = (it['costPrice'] as num).toDouble()
@@ -1364,6 +1369,8 @@ class _BackupRestoreTabState extends State<BackupRestoreTab>
         category: e['category'] as String,
         amount: (e['amount'] as num).toDouble(),
         description: e['description'] as String? ?? '',
+        employeeId: e['employeeId'] as String?,
+        payPeriod: e['payPeriod'] as String?,
       );
       await expensesBox.put(expense.id, expense);
     }

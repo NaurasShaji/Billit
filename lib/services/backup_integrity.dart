@@ -80,7 +80,15 @@ class BackupIntegrity {
     }
 
     final integrityValue = payload['integrity'];
-    if (integrityValue == null) return; // Legacy backup.
+    if (integrityValue == null &&
+        !metaValue.containsKey('backupFormatVersion') &&
+        !metaValue.containsKey('recordCounts') &&
+        !payload.containsKey('integrity')) {
+      return; // Unversioned legacy backup.
+    }
+    if (formatVersion != currentFormatVersion) {
+      throw const FormatException('Invalid backup version.');
+    }
     if (integrityValue is! Map ||
         integrityValue['algorithm'] != _algorithm ||
         integrityValue['checksum'] is! String) {

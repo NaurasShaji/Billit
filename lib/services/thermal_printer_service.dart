@@ -416,7 +416,7 @@ class ThermalPrinterService {
         final product = Db.products.get(item.productId);
         final rowValues = <String, String>{
           'serial': '${i + 1}',
-          'product': product?.name ?? 'Unknown Product',
+          'product': item.productName,
           'hsn': item.hsnCode.isNotEmpty
               ? item.hsnCode
               : (product?.hsnCode ?? '-'),
@@ -644,7 +644,7 @@ class ThermalPrinterService {
       final product = Db.products.get(item.productId);
       final values = <String, String>{
         'serial': '${itemIndex + 1}',
-        'product': product?.name ?? 'Unknown Product',
+        'product': item.productName,
         'hsn':
             item.hsnCode.isNotEmpty ? item.hsnCode : (product?.hsnCode ?? '-'),
         'quantity': _formatPercent(item.qty),

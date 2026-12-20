@@ -1,3 +1,4 @@
+import 'package:billit/services/sale_logic.dart';
 import 'dart:ui' show FontFeature;
 
 import 'package:flutter/material.dart';
@@ -39,7 +40,9 @@ class _BillingTabState extends State<BillingTab> with TickerProviderStateMixin {
   bool _processing = false;
   int _freqSalesLen = -1;
   List<String> _freqIds = const [];
-  bool _applyGst = false;
+  bool _gstRequested = false;
+  bool get _applyGst => _gstRequested && _gstAvailable;
+  set _applyGst(bool value) => _gstRequested = value;
   bool _interstateSale = false;
   bool _gstInclusive = false;
   AnimationController? _animationController;
@@ -48,13 +51,9 @@ class _BillingTabState extends State<BillingTab> with TickerProviderStateMixin {
   // Add these getters that delegate to CartService
   List<SaleItem> get items => _cartService.items;
   PaymentMethod get _method => _cartService.paymentMethod;
-  // Never more than the current subtotal, even if items were removed after
-  // the discount was typed.
-  double get _discount =>
-      _cartService.discount.clamp(0.0, _subtotal).toDouble();
-  double get total => _cartService.total;
-  double get cost => _cartService.cost;
-  double get profit => _cartService.profit;
+  final _form = GlobalKey<FormState>();
+  bool get _admin => context.read<AuthService>().isAdmin;
+  double get _discount => _totals.discount;
   int get itemCount => _cartService.itemCount;
   Color get _primaryColor => Theme.of(context).colorScheme.primary;
   Color get _errorColor => Theme.of(context).colorScheme.error;
@@ -77,71 +76,31 @@ class _BillingTabState extends State<BillingTab> with TickerProviderStateMixin {
       (Db.settings.get('gst_rate', defaultValue: 0.0)
               as num)
           .toDouble();
-  double _money(double value) => (value * 100).roundToDouble() / 100;
-  double get _subtotal =>
-      _money(items.fold(0.0, (sum, item) => sum + item.subtotal));
-  double _lineGrossAfterDiscount(SaleItem item) {
-    if (_subtotal <= 0) return 0.0;
-    final allocatedDiscount = _discount * item.subtotal / _subtotal;
-    return _money((item.subtotal - allocatedDiscount)
-        .clamp(0.0, double.infinity)
-        .toDouble());
-  }
+  SaleTotals _calculate({bool strict = false}) => SaleTotals(
+      items, _cartService.discount, gst: _applyGst, inclusive: _gstInclusive,
+      interstate: _interstateSale, defaultRate: _gstRate, strict: strict);
+  SaleTotals get _totals => _calculate();
+  double get _subtotal => _totals.subtotal;
+  double get _taxableAmount => _totals.taxable;
+  double get _cgstAmount => _totals.cgst;
+  double get _sgstAmount => _totals.sgst;
+  double get _igstAmount => _totals.igst;
+  double get _grandTotal => _totals.total;
+  double get _estimatedProfit => _totals.profit;
 
-  double _lineTaxableAmount(SaleItem item) {
-    final gross = _lineGrossAfterDiscount(item);
-    if (!_applyGst || !_gstInclusive) return gross;
-    final rate = _lineGstRate(item);
-    return rate <= 0 ? gross : _money(gross / (1 + rate / 100.0));
+  void _settingsChanged() {
+    if (!mounted) return;
+    setState(() {
+      if (!_gstAvailable) _applyGst = false;
+    });
   }
-
-  double get _taxableAmount => _applyGst
-      ? _money(items.fold<double>(
-          0.0, (sum, item) => sum + _lineTaxableAmount(item)))
-      : _money((_subtotal - _discount).clamp(0.0, double.infinity).toDouble());
-  double _lineTaxAmount(SaleItem item) {
-    if (!_applyGst) return 0.0;
-    final rate = _lineGstRate(item);
-    final taxable = _lineTaxableAmount(item);
-    return _gstInclusive
-        ? _money(_lineGrossAfterDiscount(item) - taxable)
-        : _money(taxable * rate / 100.0);
-  }
-
-  double _lineGstRate(SaleItem item) {
-    final productRate =
-        Db.products.get(item.productId)?.gstRate;
-    return productRate ?? _gstRate;
-  }
-
-  double get _gstAmount => !_applyGst
-      ? 0.0
-      : _money(items.fold<double>(
-          0.0,
-          (sum, item) => sum + _lineTaxAmount(item),
-        ));
-  double _lineCgst(SaleItem item) =>
-      _applyGst && !_interstateSale ? _money(_lineTaxAmount(item) / 2) : 0.0;
-  double _lineSgst(SaleItem item) => _applyGst && !_interstateSale
-      ? _money(_lineTaxAmount(item) - _lineCgst(item))
-      : 0.0;
-  double _lineIgst(SaleItem item) =>
-      _applyGst && _interstateSale ? _lineTaxAmount(item) : 0.0;
-  double get _cgstAmount =>
-      _money(items.fold<double>(0.0, (sum, item) => sum + _lineCgst(item)));
-  double get _sgstAmount =>
-      _money(items.fold<double>(0.0, (sum, item) => sum + _lineSgst(item)));
-  double get _igstAmount =>
-      _money(items.fold<double>(0.0, (sum, item) => sum + _lineIgst(item)));
-  double get _grandTotal => _money(_applyGst && _gstInclusive
-      ? _subtotal - _discount
-      : _taxableAmount + _gstAmount);
-  double get _estimatedProfit => _taxableAmount - cost;
 
   @override
   void initState() {
     super.initState();
     _cartService = CartService();
+    Db.settings.listenable().addListener(_settingsChanged);
+    Db.products.listenable().addListener(_onCartChanged);
     final gstSettings = Db.settings;
     _gstInclusive =
         gstSettings.get('gst_price_inclusive', defaultValue: false) as bool;
@@ -169,6 +128,8 @@ class _BillingTabState extends State<BillingTab> with TickerProviderStateMixin {
   @override
   void dispose() {
     HardwareKeyboard.instance.removeHandler(_handleKey);
+    Db.settings.listenable().removeListener(_settingsChanged);
+    Db.products.listenable().removeListener(_onCartChanged);
     _scanFocus.dispose();
     _cartService.removeListener(_onCartChanged);
     _animationController?.dispose();
@@ -353,15 +314,13 @@ class _BillingTabState extends State<BillingTab> with TickerProviderStateMixin {
       return;
     }
     final product = match;
-    final increment =
-        (product.unit == UnitType.kg || product.unit == UnitType.sqft)
-            ? 0.5
-            : 1.0;
+    final increment = initialQuantity(product, _getAvailableStock(product));
     if (!_canAddToCart(product, increment)) {
       _showStockLimitMessage(product.name, _getAvailableStock(product));
       return;
     }
     final item = SaleItem()
+      ..nameAtSale = product.name
       ..productId = product.id
       ..qty = increment
       ..sellingPrice = product.sellingPrice
@@ -451,13 +410,11 @@ class _BillingTabState extends State<BillingTab> with TickerProviderStateMixin {
   }
 
   void _addProductToCart(Product product) {
-    final increment =
-        (product.unit == UnitType.kg || product.unit == UnitType.sqft)
-            ? 0.5
-            : 1.0;
+    final increment = initialQuantity(product, _getAvailableStock(product));
     if (_canAddToCart(product, increment)) {
       final item = SaleItem()
-        ..productId = product.id
+        ..nameAtSale = product.name
+      ..productId = product.id
         ..qty = increment
         ..sellingPrice = product.sellingPrice
         ..costPrice = product.costPrice
@@ -527,6 +484,7 @@ class _BillingTabState extends State<BillingTab> with TickerProviderStateMixin {
   }
 
   Future<void> _editSale(Sale sale) async {
+    if (!_admin) return;
     final result = await Navigator.of(context).push(
       MaterialPageRoute(builder: (context) => EditInvoiceScreen(sale: sale)),
     );
@@ -784,8 +742,8 @@ class _BillingTabState extends State<BillingTab> with TickerProviderStateMixin {
               hint: 'Enter discount amount (optional)',
             ),
             onChanged: (value) {
-              final discount = double.tryParse(value) ?? 0.0;
-              final clampedDiscount = discount.clamp(0.0, _subtotal);
+              final discount = finiteNumber(value) ?? 0.0;
+              final clampedDiscount = discount.clamp(0.0, _subtotal).toDouble();
               _cartService.updateDiscount(clampedDiscount);
             },
           ),
@@ -901,7 +859,7 @@ class _BillingTabState extends State<BillingTab> with TickerProviderStateMixin {
           _summaryRow('Invoice ID', invoiceId, size: 13),
           Divider(height: 20, color: _cs.outlineVariant),
           _summaryRow('Subtotal', cur.format(_subtotal)),
-          _summaryRow('Estimated profit', cur.format(_estimatedProfit),
+          if (_admin) _summaryRow('Estimated profit', cur.format(_estimatedProfit),
               color: _successText),
           if (_discount > 0)
             _summaryRow('Discount', '-${cur.format(_discount)}'),
@@ -1123,8 +1081,8 @@ class _BillingTabState extends State<BillingTab> with TickerProviderStateMixin {
         position & const Size(1, 1),
         Offset.zero & overlay.size,
       ),
-      items: const [
-        PopupMenuItem<String>(
+      items: [
+        const PopupMenuItem<String>(
           value: 'whatsapp',
           child: Row(children: [
             WhatsAppIcon(size: 18),
@@ -1140,7 +1098,7 @@ class _BillingTabState extends State<BillingTab> with TickerProviderStateMixin {
             Text('Print'),
           ]),
         ),
-        PopupMenuItem<String>(
+        if (_admin) const PopupMenuItem<String>(
           value: 'edit',
           child: Row(children: [
             Icon(Icons.edit, size: 18),
@@ -1148,7 +1106,7 @@ class _BillingTabState extends State<BillingTab> with TickerProviderStateMixin {
             Text('Edit'),
           ]),
         ),
-        PopupMenuItem<String>(
+        if (_admin) const PopupMenuItem<String>(
           value: 'delete',
           child: Row(children: [
             Icon(Icons.delete, size: 18),
@@ -1268,8 +1226,8 @@ class _BillingTabState extends State<BillingTab> with TickerProviderStateMixin {
                       children: [
                         whatsappAction,
                         printAction,
-                        editAction,
-                        deleteAction,
+                        if (_admin) editAction,
+                        if (_admin) deleteAction,
                       ],
                     ),
                   ],
@@ -1304,8 +1262,8 @@ class _BillingTabState extends State<BillingTab> with TickerProviderStateMixin {
                     const SizedBox(width: 8),
                     whatsappAction,
                     printAction,
-                    editAction,
-                    deleteAction,
+                    if (_admin) editAction,
+                    if (_admin) deleteAction,
                   ],
                 ),
         );
@@ -1352,19 +1310,7 @@ class _BillingTabState extends State<BillingTab> with TickerProviderStateMixin {
         .where((p) => p.active)
         .toList();
     final cur = NumberFormat.simpleCurrency(locale: 'en_IN');
-    final invoiceSettings = Db.settings;
-    final savedPrefix = invoiceSettings
-        .get('invoice_prefix', defaultValue: 'INV')
-        .toString()
-        .trim()
-        .toUpperCase();
-    final invoicePrefix = savedPrefix.isEmpty ? 'INV' : savedPrefix;
-    final nextInvoiceNumber =
-        (invoiceSettings.get('next_invoice_number', defaultValue: 1) as num)
-            .toInt();
-    final invoiceDatePart = DateFormat('yyyyMM').format(DateTime.now());
-    final invoiceIdPreview =
-        '$invoicePrefix-$invoiceDatePart-${nextInvoiceNumber.toString().padLeft(5, "0")}';
+    final invoiceIdPreview = nextInvoice(DateTime.now()).id;
 
     // Last 5 invoices, newest first.
     final allSales = Db.sales.values.toList()
@@ -1469,14 +1415,37 @@ class _BillingTabState extends State<BillingTab> with TickerProviderStateMixin {
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       appBar: null,
-      body: _fadeAnimation != null
+      body: Form(key: _form, child: _fadeAnimation != null
           ? FadeTransition(opacity: _fadeAnimation!, child: body)
-          : const Center(child: CircularProgressIndicator()),
+          : const Center(child: CircularProgressIndicator())),
     );
+  }
+
+  Future<void> _retryStorage() async {
+    try {
+      await Db.instance.retryFlush();
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Storage updated. Review invoice history before continuing.')));
+    } on PersistenceFailure catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+    }
   }
 
   Future<void> _handleCheckout() async {
     if (_processing || items.isEmpty) return;
+    if (Db.instance.durabilityPending) {
+      await _retryStorage();
+      return;
+    }
+    final typed = _discountController.text.trim();
+    final discount = typed.isEmpty ? 0.0 : finiteNumber(typed);
+    if (_form.currentState?.validate() != true || discount == null ||
+        discount < 0 || discount > _subtotal) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Check the prices, quantities and discount before checkout.')));
+      return;
+    }
+    _cartService.updateDiscount(discount);
     setState(() => _processing = true);
     // Show loading dialog
     showDialog(
@@ -1500,96 +1469,26 @@ class _BillingTabState extends State<BillingTab> with TickerProviderStateMixin {
     );
 
     try {
-      final productsBox = Db.products;
-
-      // Refuse to sell more than is in stock, or lines with no quantity.
-      final needed = <String, double>{};
-      for (final item in items) {
-        if (item.qty <= 0) {
-          throw Exception(
-              '"${item.productName}" has no quantity. Set a quantity or remove it.');
-        }
-        needed[item.productId] = (needed[item.productId] ?? 0) + item.qty;
-      }
-      for (final entry in needed.entries) {
-        final p = productsBox.get(entry.key);
-        if (p != null && p.stock < entry.value) {
-          throw Exception(
-              'Only ${p.stock} ${p.unit.name} of "${p.name}" in stock, but ${entry.value} in the cart.');
-        }
-      }
-
-      for (final item in items) {
-        final product = productsBox.get(item.productId);
-        final taxable = _lineTaxableAmount(item);
-        final rate = _applyGst ? _lineGstRate(item) : 0.0;
-        item
-          ..hsnCode = product?.hsnCode ?? ''
-          ..gstRate = rate
-          ..taxableAmount = taxable
-          ..cgstAmount = _lineCgst(item)
-          ..sgstAmount = _lineSgst(item)
-          ..igstAmount = _lineIgst(item);
-      }
-      final salesBox = Db.sales;
-      final invoiceSettings = Db.settings;
-      final prefix = invoiceSettings
-          .get('invoice_prefix', defaultValue: 'INV')
-          .toString()
-          .trim()
-          .toUpperCase();
-      final safePrefix = prefix.isEmpty ? 'INV' : prefix;
-      var nextNumber =
-          (invoiceSettings.get('next_invoice_number', defaultValue: 1) as num)
-              .toInt();
-      final datePart = DateFormat('yyyyMM').format(DateTime.now());
-      String invoiceIdFor(int n) =>
-          '$safePrefix-$datePart-${n.toString().padLeft(5, "0")}';
-      // Never reuse an id: saving over an existing id would silently replace
-      // that earlier sale (for example after the counter was edited).
-      while (salesBox.get(invoiceIdFor(nextNumber)) != null) {
-        nextNumber++;
-      }
-      final id = invoiceIdFor(nextNumber);
-
+      final now = DateTime.now();
+      final number = nextInvoice(now);
+      final id = number.id;
+      final auth = context.read<AuthService>();
+      final totals = _calculate(strict: true);
       final sale = Sale()
         ..id = id
-        ..date = DateTime.now()
-        ..items = items.map((e) => e).toList()
-        ..totalAmount = _grandTotal
-        ..totalCost = cost
-        ..profit = _estimatedProfit
+        ..date = now
         ..payment = _method
         ..customerName = _customerName.text.trim()
         ..customerPhone = _customerPhone.text.trim()
-        ..discount = _discount
         ..gstEnabled = _applyGst
         ..gstRate = _applyGst ? _gstRate : 0.0
-        ..taxableAmount = _taxableAmount
-        ..cgstAmount = _cgstAmount
-        ..sgstAmount = _sgstAmount
-        ..igstAmount = _igstAmount
-        ..customerGstin = _customerGstin.text.trim().toUpperCase()
-        ..interstateSale = _interstateSale
+        ..customerGstin = _applyGst ? _customerGstin.text.trim().toUpperCase() : ''
+        ..interstateSale = _applyGst && _interstateSale
         ..gstInclusive = _applyGst && _gstInclusive
-        ..userId = context.read<AuthService>().currentUser?.id ?? '';
-
-      // The invoice number, the sale and the stock changes are saved together:
-      // if any step fails none of them is kept, so a sale can never exist
-      // without its stock being reduced (or the other way round).
-      final soldItems = List<SaleItem>.of(items);
-      await Db.transaction(() async {
-        await invoiceSettings.put('next_invoice_number', nextNumber + 1);
-        await salesBox.put(sale.id, sale);
-        for (final item in soldItems) {
-          final product = productsBox.get(item.productId);
-          if (product != null) {
-            product.stock =
-                (product.stock - item.qty).clamp(0, double.infinity);
-            await product.save();
-          }
-        }
-      });
+        ..userId = auth.currentUser?.id ?? '';
+      totals.apply(sale);
+      await saveInvoice(auth, sale, next: number.next);
+      _cartService.clearCart();
 
       // Show print option selection dialog
       if (mounted) {
@@ -1600,9 +1499,6 @@ class _BillingTabState extends State<BillingTab> with TickerProviderStateMixin {
           await _handlePrintInvoice(sale, printOption);
         }
 
-        // The sale is already saved, so the cart is cleared even if the
-        // screen was closed while the print dialog was open.
-        _cartService.clearCart();
         if (!mounted) return;
         _customerName.clear();
         _customerPhone.clear();
@@ -1635,6 +1531,16 @@ class _BillingTabState extends State<BillingTab> with TickerProviderStateMixin {
           ),
         );
       }
+    } on PersistenceFailure catch (e) {
+      _cartService.clearCart();
+      if (!mounted) return;
+      _customerName.clear();
+      _customerPhone.clear();
+      _customerGstin.clear();
+      _discountController.clear();
+      Navigator.of(context).pop();
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('$e'), action: SnackBarAction(label: 'Retry storage', onPressed: _retryStorage)));
     } catch (e) {
       if (mounted) {
         Navigator.of(context).pop(); // Close loading dialog
@@ -1764,20 +1670,12 @@ class _BillingTabState extends State<BillingTab> with TickerProviderStateMixin {
 
   // New method to delete an invoice
   Future<void> _deleteInvoice(Sale sale) async {
-    final salesBox = Db.sales;
-    final productsBox = Db.products;
-
-    // Removing the invoice and returning its items to stock happen together.
-    await Db.transaction(() async {
-      await salesBox.delete(sale.id);
-      for (final item in sale.items) {
-        final product = productsBox.get(item.productId);
-        if (product != null) {
-          product.stock = (product.stock + item.qty).clamp(0, double.infinity);
-          await product.save();
-        }
-      }
-    });
+    try {
+      await voidInvoice(context.read<AuthService>(), sale.id);
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+      return;
+    }
     if (!mounted) return;
 
     ScaffoldMessenger.of(context).showSnackBar(

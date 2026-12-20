@@ -1,3 +1,4 @@
+import 'package:billit/services/sale_logic.dart';
 import 'package:excel_community/excel_community.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -81,7 +82,7 @@ class _BulkProductImportScreenState extends State<BulkProductImportScreen> {
             ? ''
             : (cells[index]?.value?.toString().trim() ?? '');
         double? numAt(int index) =>
-            double.tryParse(val(index).replaceAll(',', ''));
+            spreadsheetNumber(val(index));
         if (cells.every((c) => (c?.value?.toString().trim() ?? '').isEmpty)) {
           continue;
         }
@@ -98,7 +99,7 @@ class _BulkProductImportScreenState extends State<BulkProductImportScreen> {
             val(_col(headers, ['gstrate', 'gst', 'gstpercent', 'taxrate']));
         final gst = gstText.isEmpty
             ? null
-            : double.tryParse(gstText.replaceAll('%', '').trim());
+            : finiteNumber(gstText.replaceAll('%', '').trim());
         String? error;
         if (name.isEmpty) {
           error = 'Product name required';
