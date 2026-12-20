@@ -35,14 +35,13 @@ class _BillingScreenState extends State<BillingScreen> {
           builder: (context) => const PrinterSelectionDialog(),
         );
 
-        if (result != true) {
-          setState(() => _isProcessing = false);
+        if (result != true || !mounted) {
           return;
         }
       }
 
       // Generate and print invoice
-      await _invoiceService.generateInvoice(
+      final completed = await _invoiceService.generateInvoice(
         widget.sale,
         useThermalPrinter: _selectedPrinterType == PrinterType.thermal,
       );
@@ -50,14 +49,13 @@ class _BillingScreenState extends State<BillingScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(_selectedPrinterType == PrinterType.thermal
-                ? 'Invoice printed successfully'
-                : 'PDF generated successfully'),
-            backgroundColor: Colors.green,
+            content: Text(completed ? 'Invoice output completed.' : 'Cancelled or unavailable.'),
+            backgroundColor: completed ? Colors.green : Colors.orange,
           ),
         );
       }
     } catch (e) {
+      if (!mounted) return;
       setState(() => _error = e.toString());
 
       if (mounted) {
@@ -69,7 +67,7 @@ class _BillingScreenState extends State<BillingScreen> {
         );
       }
     } finally {
-      setState(() => _isProcessing = false);
+      if (mounted) setState(() => _isProcessing = false);
     }
   }
 

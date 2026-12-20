@@ -1,3 +1,4 @@
+import 'package:billit/services/sale_logic.dart';
 import 'dart:ui' show FontFeature;
 
 import 'package:flutter/material.dart';
@@ -216,9 +217,10 @@ class _DashboardTabState extends State<DashboardTab> {
                 if (!range.contains(sale.date)) continue;
                 byMethod[sale.payment] =
                     (byMethod[sale.payment] ?? 0) + sale.totalAmount;
-                for (final item in sale.items) {
+                for (final item in reportedLines(sale)) {
                   final sold = byProduct.putIfAbsent(item.productId, () => _Sold());
-                  sold.revenue += item.subtotal;
+                  sold.name ??= item.nameAtSale;
+                  sold.revenue += item.totalAmount;
                   sold.qty += item.qty;
                   sold.unit = item.unitLabel;
                 }
@@ -537,6 +539,7 @@ class _DashboardTabState extends State<DashboardTab> {
 }
 
 class _Sold {
+  String? name;
   double revenue = 0;
   double qty = 0;
   String unit = 'pcs';
@@ -962,7 +965,7 @@ class _TopProducts extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        products[entries[i].key]?.name ?? 'Removed item',
+                        entries[i].value.name ?? products[entries[i].key]?.name ?? 'Removed item',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(fontWeight: FontWeight.w600),
@@ -995,7 +998,7 @@ class _TopProducts extends StatelessWidget {
                       ),
                     ),
                     Text(
-                      '${entries[i].value.qty.toStringAsFixed(entries[i].value.qty == entries[i].value.qty.roundToDouble() ? 0 : 1)} ${entries[i].value.unit}',
+                      '${quantityText(entries[i].value.qty)} ${entries[i].value.unit}',
                       style: TextStyle(
                           fontSize: 12, color: scheme.onSurfaceVariant),
                     ),

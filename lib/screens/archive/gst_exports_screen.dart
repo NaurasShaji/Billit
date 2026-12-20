@@ -1,3 +1,4 @@
+import 'package:billit/services/sale_logic.dart';
 import '../../utils/file_save.dart';
 import 'dart:convert';
 import 'dart:typed_data';
@@ -452,25 +453,25 @@ class _GstExportsScreenState extends State<GstExportsScreen> {
         'Line Total'
       ],
       for (final sale in sales)
-        for (final item in sale.items)
+        for (final item in reportedLines(sale))
           [
             sale.id,
             DateFormat('yyyy-MM-dd').format(sale.date.toLocal()),
             sale.customerName,
             sale.customerGstin,
-            products.get(item.productId)?.name ?? 'Unknown Product',
-            item.hsnCode.isNotEmpty
+            item.productName,
+            (item.nameAtSale != null || item.hsnCode.isNotEmpty)
                 ? item.hsnCode
                 : (products.get(item.productId)?.hsnCode ?? ''),
             item.qty,
             item.sellingPrice.toStringAsFixed(2),
-            (sale.gstEnabled ? item.taxableAmount : item.subtotal)
+            (item.taxableAmount)
                 .toStringAsFixed(2),
             sale.gstEnabled ? (item.gstRate ?? 0.0).toStringAsFixed(2) : '0.00',
             item.cgstAmount.toStringAsFixed(2),
             item.sgstAmount.toStringAsFixed(2),
             item.igstAmount.toStringAsFixed(2),
-            ((sale.gstEnabled ? item.taxableAmount : item.subtotal) +
+            ((item.taxableAmount) +
                     item.cgstAmount +
                     item.sgstAmount +
                     item.igstAmount)

@@ -68,6 +68,13 @@ class Db {
       instance.transaction(action);
 }
 
+class PersistenceFailure implements Exception {
+  const PersistenceFailure();
+  @override
+  String toString() => 'Changes committed in memory. Storage failed. '
+      'Retry storage before closing the app or making another sale.';
+}
+
 class AppDatabase {
   AppDatabase(this.connection) {
     migrateSchema(db);
@@ -112,6 +119,18 @@ class AppDatabase {
   late final List<_Store> _stores;
   final Map<String, CommonPreparedStatement> _statements = {};
   bool _inTransaction = false;
+  int revision = 0;
+  bool durabilityPending = false;
+
+  Future<void> retryFlush() async {
+    try {
+      await connection.flush();
+      durabilityPending = false;
+    } catch (_) {
+      durabilityPending = true;
+      throw const PersistenceFailure();
+    }
+  }
 
   CommonPreparedStatement _statement(String sql) =>
       _statements[sql] ??= db.prepare(sql, persistent: true);
@@ -119,6 +138,7 @@ class AppDatabase {
   /// Runs [body] atomically: in the surrounding transaction if there is one,
   /// otherwise in its own.
   void _write(void Function() body) {
+    revision++;
     if (_inTransaction) {
       body();
       return;
@@ -134,29 +154,30 @@ class AppDatabase {
   }
 
   Future<void> _flush() async {
-    if (!_inTransaction) await connection.flush();
+    if (!_inTransaction) await retryFlush();
   }
 
   Future<R> transaction<R>(Future<R> Function() action) async {
     if (_inTransaction) return action();
     db.execute('BEGIN');
     _inTransaction = true;
+    late R result;
     try {
-      final result = await action();
+      result = await action();
       db.execute('COMMIT');
-      _inTransaction = false;
-      await connection.flush();
-      return result;
     } catch (_) {
       db.execute('ROLLBACK');
-      _inTransaction = false;
-      // The in-memory copies saw the rolled-back writes; re-read the tables.
       for (final store in _stores) {
         store._load();
         store._changed();
       }
       rethrow;
+    } finally {
+      _inTransaction = false;
     }
+    // After COMMIT a flush error cannot be rolled back.
+    await retryFlush();
+    return result;
   }
 
   void close() {

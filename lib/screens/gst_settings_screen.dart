@@ -1,3 +1,4 @@
+import 'package:billit/services/sale_logic.dart';
 import 'package:flutter/material.dart';
 import '../widgets/responsive_page.dart';
 import '../widgets/settings_components.dart';
@@ -105,7 +106,7 @@ class _GstSettingsScreenState extends State<GstSettingsScreen> {
   }
 
   Future<void> _save() async {
-    final rate = double.tryParse(_defaultRate.text.trim());
+    final rate = finiteNumber(_defaultRate.text.trim());
     if (rate == null || rate < 0 || rate > 100) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -152,7 +153,7 @@ class _GstSettingsScreenState extends State<GstSettingsScreen> {
   @override
   Widget build(BuildContext context) {
     final isRegular = _registrationType == 'regular';
-    final rate = double.tryParse(_defaultRate.text.trim()) ?? 0;
+    final rate = finiteNumber(_defaultRate.text.trim()) ?? 0;
     const sampleBase = 1000.0;
     final sampleTax = sampleBase * rate / 100;
     final displayedTax = _gstInclusive ? sampleBase - sampleBase / (1 + rate / 100) : sampleTax;

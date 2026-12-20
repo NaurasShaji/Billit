@@ -9,6 +9,7 @@ enum PaymentMethod {
 class SaleItem {
   SaleItem(); // Unnamed constructor
   late String productId;
+  String? nameAtSale;
   double qty = 1;
   double sellingPrice = 0;
   double costPrice = 0;
@@ -23,13 +24,14 @@ class SaleItem {
 
   // Getters for reports
   String get productName =>
-      Db.products.get(productId)?.name ?? 'Unknown Product';
+      nameAtSale ?? Db.products.get(productId)?.name ?? 'Unknown Product';
   double get quantity => qty;
-  double get totalAmount => subtotal;
-  double get profit => (sellingPrice - costPrice) * qty;
+  double get totalAmount => taxableAmount + cgstAmount + sgstAmount + igstAmount;
+  double get profit => taxableAmount - costPrice * qty;
 
   SaleItem.fromSaleItem(SaleItem other) {
     productId = other.productId;
+    nameAtSale = other.nameAtSale;
     qty = other.qty;
     sellingPrice = other.sellingPrice;
     costPrice = other.costPrice;
@@ -45,6 +47,7 @@ class SaleItem {
 
   Map<String, dynamic> toJson() => {
         'productId': productId,
+        'productName': nameAtSale,
         'qty': qty,
         'sellingPrice': sellingPrice,
         'costPrice': costPrice,
@@ -61,6 +64,7 @@ class SaleItem {
   static SaleItem fromJson(Map<String, dynamic> json) {
     return SaleItem()
       ..productId = json['productId'] as String
+      ..nameAtSale = json['productName'] as String?
       ..qty = (json['qty'] as num).toDouble()
       ..sellingPrice = (json['sellingPrice'] as num).toDouble()
       ..costPrice = (json['costPrice'] as num).toDouble()

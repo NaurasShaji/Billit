@@ -1,6 +1,6 @@
 import 'package:sqlite3/common.dart';
 
-const int schemaVersion = 1;
+const int schemaVersion = 2;
 
 /// Key/value tables. Values are stored as JSON text.
 const List<String> keyValueTables = [
@@ -111,6 +111,16 @@ void migrateSchema(CommonDatabase db) {
       for (final statement in _schemaV1) {
         db.execute(statement);
       }
+    }
+    if (current < 2) {
+      db.execute('ALTER TABLE sale_items ADD COLUMN product_name TEXT');
+      db.execute('ALTER TABLE expenses ADD COLUMN employee_id TEXT');
+      db.execute('ALTER TABLE expenses ADD COLUMN pay_period TEXT');
+      db.execute('CREATE UNIQUE INDEX payroll_payment ON expenses '
+          '(employee_id, category, pay_period) WHERE employee_id IS NOT NULL');
+      // Freeze the last known name for invoices predating snapshots.
+      db.execute('UPDATE sale_items SET product_name = '
+          '(SELECT name FROM products WHERE id = product_id)');
     }
     db.execute('PRAGMA user_version = $schemaVersion');
     db.execute('COMMIT');

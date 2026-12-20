@@ -1,7 +1,8 @@
+import 'package:billit/services/sale_logic.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
-import '../../models/models.dart';
-import '../../screens/product_selection_screen.dart';
+import '../models/models.dart';
+import '../screens/product_selection_screen.dart';
 
 // Assuming these are defined in your models/ folder
 // import '../models/product.dart';
@@ -190,13 +191,17 @@ class _CartContent extends StatelessWidget {
         final index = entry.key;
         final item = entry.value;
 
-        try {
-          final product = products.firstWhere(
-            (e) => e.id == item.productId,
-            orElse: () => throw StateError('Product not found'),
+        final product = products.where((p) => p.id == item.productId).firstOrNull;
+        if (product == null) {
+          return ListTile(
+            title: Text(item.nameAtSale ?? 'Unavailable product'),
+            subtitle: const Text('Unavailable. Remove before checkout.'),
+            trailing: IconButton(icon: const Icon(Icons.delete_outline),
+              onPressed: () => onRemoveCartItem(item, Product()..id = item.productId, index)),
           );
-
+        }
           return Padding(
+            key: ObjectKey(item),
             padding: const EdgeInsets.only(bottom: 8),
             child: _CartItemWidget(
               item: item,
@@ -206,10 +211,6 @@ class _CartContent extends StatelessWidget {
               onRemove: onRemoveCartItem,
             ),
           );
-        } catch (e) {
-          // Handle case where product is not found
-          return const SizedBox.shrink();
-        }
       }).toList(),
     );
   }
@@ -229,24 +230,14 @@ class _SectionHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Row(
-          children: [
-            Icon(
-              icon,
-              size: 24,
-              color: Theme.of(context).primaryColor,
-            ),
-            const SizedBox(width: 12),
-            Text(
-              title,
-              style: const TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-          ],
+        Icon(icon, size: 24, color: Theme.of(context).primaryColor),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Text(
+            title,
+            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+          ),
         ),
         if (action != null) action!,
       ],
@@ -347,9 +338,9 @@ class _CartItemWidget extends StatelessWidget {
                     const SizedBox(height: 4),
                     SizedBox(
                       width: 100,
-                      height: 40,
                       child: TextFormField(
-                        initialValue: item.sellingPrice.toStringAsFixed(2),
+                        validator: priceError,
+                        initialValue: item.sellingPrice.toString(),
                         keyboardType: const TextInputType.numberWithOptions(
                             decimal: true),
                         decoration: InputDecoration(
@@ -371,7 +362,8 @@ class _CartItemWidget extends StatelessWidget {
                               horizontal: 8, vertical: 0),
                         ),
                         onChanged: (value) {
-                          final newPrice = double.tryParse(value) ?? 0.0;
+                          if (priceError(value) != null) return;
+                          final newPrice = double.parse(value);
                           onUpdate(
                               item
                                 ..sellingPrice = newPrice
@@ -515,7 +507,7 @@ class _QuantityControlsState extends State<_QuantityControls> {
         ),
         const SizedBox(height: 4),
         Container(
-          height: 40,
+          constraints: const BoxConstraints(minHeight: 40),
           decoration: BoxDecoration(
             color: Theme.of(context).colorScheme.surface,
             borderRadius: BorderRadius.circular(12),
@@ -534,8 +526,15 @@ class _QuantityControlsState extends State<_QuantityControls> {
                 padding: EdgeInsets.zero,
               ),
               Expanded(
-                child: TextField(
+                child: TextFormField(
                   controller: _quantityController,
+                  autovalidateMode: AutovalidateMode.onUserInteraction,
+                  validator: (text) {
+                    final qty = finiteNumber(text?.replaceAll(',', '.'));
+                    if (qty == null || qty <= 0 || stockRound(qty) != qty ||
+                        qty != widget.quantity) return 'Check qty';
+                    return null;
+                  },
                   textAlign: TextAlign.center,
                   keyboardType:
                       const TextInputType.numberWithOptions(decimal: true),
@@ -553,8 +552,8 @@ class _QuantityControlsState extends State<_QuantityControls> {
                       return;
                     }
 
-                    final parsed = double.tryParse(value.replaceAll(',', '.'));
-                    if (parsed != null && parsed >= 0) {
+                    final parsed = finiteNumber(value.replaceAll(',', '.'));
+                    if (parsed != null && parsed >= 0 && stockRound(parsed) == parsed) {
                       widget.onQuantityChanged(parsed);
                     }
                     // If parsing fails, don't update - let user continue typing
@@ -597,7 +596,7 @@ class _QuantityButton extends StatelessWidget {
         borderRadius: BorderRadius.circular(8),
         child: Container(
           width: 36,
-          height: 40,
+          constraints: const BoxConstraints(minHeight: 40),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(8),
           ),

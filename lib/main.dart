@@ -1,9 +1,12 @@
+import 'package:billit/services/payroll.dart';
+import 'package:billit/services/backup_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import 'services/auth_service.dart';
-import 'services/desktop_window_service.dart';
+import 'services/desktop_window_service.dart'
+    if (dart.library.js_interop) 'services/desktop_window_web.dart';
 import 'services/drive_sync_service.dart';
 import 'screens/login_screen.dart';
 import 'screens/home_screen.dart';
@@ -25,6 +28,12 @@ Future<void> main() async {
 
 Future<void> _startApp() async {
   await prepareAppData();
+  if (!Db.meta.containsKey('payroll_linked_v2')) {
+    await Db.transaction(() async {
+      await linkLegacyPayroll();
+      await Db.meta.put('payroll_linked_v2', true);
+    });
+  }
   final settings = Db.settings;
 
   // Initialize Drive sync service and attempt auto sign-in
@@ -39,6 +48,7 @@ Future<void> _startApp() async {
   );
 
   runApp(const MyApp());
+  BackupService.instance.start();
 }
 
 class _LegacyImportFailedApp extends StatelessWidget {
@@ -85,7 +95,7 @@ class _LegacyImportFailedApp extends StatelessWidget {
   }
 }
 
-/// Fills in default settings and the default accounts on an opened database.
+/// Fills in default settings. Account setup happens on first launch.
 Future<void> prepareAppData() async {
   final settings = Db.settings;
   Future<void> setDefaultSetting(String key, dynamic value) async {
@@ -135,7 +145,7 @@ Future<void> prepareAppData() async {
   await setDefaultSetting('invoice_prefix', 'INV');
   await setDefaultSetting('next_invoice_number', 1);
 
-  await AuthService().ensureSeedUsers();
+
 }
 
 Color _themeSeedColor(String theme) {
@@ -535,7 +545,9 @@ class AppWrapper extends StatelessWidget {
       },
       child: Consumer<AuthService>(
         builder: (_, auth, __) =>
-            auth.currentUser == null ? const LoginScreen() : const HomeScreen(),
+            auth.firstLaunch || (auth.isAdmin && auth.needsSetup)
+                ? const AccountSetupScreen()
+                : auth.currentUser == null ? const LoginScreen() : const HomeScreen(),
       ),
     );
   }

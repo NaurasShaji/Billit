@@ -1,3 +1,6 @@
+import 'package:billit/services/sale_logic.dart';
+import 'package:provider/provider.dart';
+import 'package:billit/services/auth_service.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../../models/models.dart';
@@ -15,8 +18,8 @@ class _ProductsTabState extends State<ProductsTab> {
   final TextEditingController _searchController = TextEditingController();
   String query = '';
   UnitType? unitFilter;
-  String category = 'All';
-  String subCategory = 'All';
+  String? category;
+  String? subCategory;
 
   @override
   void dispose() {
@@ -52,15 +55,15 @@ class _ProductsTabState extends State<ProductsTab> {
         valueListenable: Db.products.listenable(),
         builder: (context, box, _) {
           final all = box.values.where((p) => p.active).toList();
-          final categories = <String>[
-            'All',
+          final categories = <String?>[
+            null,
             ...({for (final p in all) p.category}.toList()..sort()),
           ];
-          final subcats = <String>[
-            'All',
+          final subcats = <String?>[
+            null,
             ...({
               for (final p in all)
-                if ((category == 'All' || p.category == category) &&
+                if ((category == null || p.category == category) &&
                     p.subCategory.trim().isNotEmpty)
                   p.subCategory
             }.toList()
@@ -69,16 +72,16 @@ class _ProductsTabState extends State<ProductsTab> {
 
           // Avoid invalid DropdownButton values after product edits/deletions.
           final effectiveCategory =
-              categories.contains(category) ? category : 'All';
+              categories.contains(category) ? category : null;
           final effectiveSub =
-              subcats.contains(subCategory) ? subCategory : 'All';
+              subcats.contains(subCategory) ? subCategory : null;
           final q = query.trim().toLowerCase();
           final filtered = all.where((p) {
             final unitMatches = unitFilter == null || p.unit == unitFilter;
-            final categoryMatches = effectiveCategory == 'All' ||
+            final categoryMatches = effectiveCategory == null ||
                 p.category == effectiveCategory;
             final subCategoryMatches =
-                effectiveSub == 'All' || p.subCategory == effectiveSub;
+                effectiveSub == null || p.subCategory == effectiveSub;
             return _matchesQuery(p, q) &&
                 unitMatches &&
                 categoryMatches &&
@@ -138,10 +141,10 @@ class _ProductsTabState extends State<ProductsTab> {
 
   Widget _buildHeader(
     ThemeData theme, {
-    required List<String> categories,
-    required List<String> subcats,
-    required String effectiveCategory,
-    required String effectiveSub,
+    required List<String?> categories,
+    required List<String?> subcats,
+    required String? effectiveCategory,
+    required String? effectiveSub,
     required int count,
   }) {
     return Container(
@@ -194,21 +197,21 @@ class _ProductsTabState extends State<ProductsTab> {
               // equal share of the available width, so the containers shrink
               // with the device instead of stacking or overflowing.
               final gap = constraints.maxWidth < 380 ? 6.0 : 10.0;
-              final categoryFilter = _buildFilterDropdown<String>(
+              final categoryFilter = _buildFilterDropdown<String?>(
                 value: effectiveCategory,
                 items: categories,
                 label: 'Category',
                 onChanged: (value) => setState(() {
-                  category = value ?? 'All';
-                  subCategory = 'All';
+                  category = value;
+                  subCategory = null;
                 }),
               );
-              final subCategoryFilter = _buildFilterDropdown<String>(
+              final subCategoryFilter = _buildFilterDropdown<String?>(
                 value: effectiveSub,
                 items: subcats,
                 label: 'Sub-category',
                 onChanged: (value) =>
-                    setState(() => subCategory = value ?? 'All'),
+                    setState(() => subCategory = value),
               );
               final unitDropdown = _buildFilterDropdown<UnitType?>(
                 value: unitFilter,
@@ -269,7 +272,10 @@ class _ProductsTabState extends State<ProductsTab> {
                     child: itemBuilder != null
                         ? itemBuilder(item)
                         : Text(
-                            item?.toString() ?? 'All',
+                            item?.toString() ?? (label == 'Category'
+                                ? 'All categories' : 'All sub-categories'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                             style: const TextStyle(fontSize: 12),
                           ),
                   ))
@@ -285,16 +291,16 @@ class _ProductsTabState extends State<ProductsTab> {
   bool get _hasActiveFilters =>
       query.trim().isNotEmpty ||
       unitFilter != null ||
-      category != 'All' ||
-      subCategory != 'All';
+      category != null ||
+      subCategory != null;
 
   void _clearFilters() {
     _searchController.clear();
     setState(() {
       query = '';
       unitFilter = null;
-      category = 'All';
-      subCategory = 'All';
+      category = null;
+      subCategory = null;
     });
   }
 
@@ -633,7 +639,7 @@ class _ProductsTabState extends State<ProductsTab> {
                   Colors.green),
               const SizedBox(height: 16),
 
-              // Cost Price
+              if (context.read<AuthService>().isAdmin)
               _buildDetailRow(
                   'Cost Price',
                   '₹${product.costPrice.toStringAsFixed(2)}',
@@ -651,7 +657,7 @@ class _ProductsTabState extends State<ProductsTab> {
               const SizedBox(height: 16),
 
               // Profit Margin
-              if (product.costPrice > 0)
+              if (context.read<AuthService>().isAdmin && product.costPrice > 0)
                 Column(
                   children: [
                     _buildDetailRow(
@@ -735,7 +741,7 @@ class _ProductsTabState extends State<ProductsTab> {
               child: const Text('Cancel')),
           FilledButton(
             onPressed: () {
-              final value = double.tryParse(controller.text.trim());
+              final value = finiteNumber(controller.text.trim());
               if (value == null || value == 0) {
                 ScaffoldMessenger.of(context).showSnackBar(
                   const SnackBar(
@@ -743,10 +749,10 @@ class _ProductsTabState extends State<ProductsTab> {
                 );
                 return;
               }
-              if (product.stock + value < 0) {
+              if (!stockRound(product.stock + value).isFinite || product.stock + value < 0) {
                 ScaffoldMessenger.of(context).showSnackBar(
                   const SnackBar(
-                      content: Text('Stock cannot become negative.')),
+                      content: Text('Check the resulting stock quantity.')),
                 );
                 return;
               }
@@ -761,7 +767,8 @@ class _ProductsTabState extends State<ProductsTab> {
     if (delta == null || !mounted) return;
     final previousStock = product.stock;
     // Rounded so repeated adjustments don't leave values like 2.5999999.
-    product.stock = double.parse((product.stock + delta).toStringAsFixed(3));
+    product = Product.fromJson(product.toJson());
+    product.stock = stockRound(product.stock + delta);
 
     final settings = Db.settings;
     final history = (settings

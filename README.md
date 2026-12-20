@@ -48,7 +48,7 @@ Billit is a point-of-sale and retail management app for billing, inventory, GST,
 
 ### Accounts and access
 
-- Admin and worker accounts are seeded on first launch.
+- Set up admin and worker accounts on first launch.
 - Admins have access to the Archive area for expenses, payroll, backups, customer lookup, and account tools. Workers see the Billing, Products, and Reports tabs, with daily reports.
 
 ## Requirements
@@ -81,14 +81,9 @@ Billit is a point-of-sale and retail management app for billing, inventory, GST,
    flutter run -d <device-id>
    ```
 
-On first launch, the app creates these local accounts:
+On first launch, choose separate local admin and worker passwords. On upgrade, the admin signs in first if an account still has its original default password. Replace those defaults and configure a personal recovery answer in Settings. Recovery stays disabled until a personal answer is configured.
 
-| Role | Username | Initial password |
-| --- | --- | --- |
-| Admin | `admin` | `admin123` |
-| Worker | `worker` | `worker123` |
-
-These are default credentials for a new local installation. Change the admin password after signing in, and do not use these credentials for a shared or production deployment.
+Automatic Drive backups run at startup, resume and periodically while Billit is open and connected. The backup screen shows the latest successful backup. Safety copies are listed separately from the regular backups used for Restore Latest.
 
 ## Development
 
@@ -133,6 +128,9 @@ flutter clean
 flutter build apk --release
 ```
 
-If an already-installed Android launcher continues showing the previous icon,
-uninstall the old Billit app before installing the newly built APK. Some launchers
-cache application icons.
+A launcher may cache the old icon after an update. Restart the launcher or
+device. Uninstalling Billit can erase the shop's local database.
+
+## Android updates
+
+The manual GitHub release workflow uses the existing keystore. Configure repository secrets BILLIT_KEYSTORE_BASE64 (the original keystore encoded as base64), CM_KEYSTORE_PASSWORD, CM_KEY_ALIAS and CM_KEY_PASSWORD. It stops when these are missing. Codemagic and local Gradle signing settings remain unchanged. Previously generated temporary keys cannot be recovered from an APK. Back up and verify shop data before changing installations.

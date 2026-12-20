@@ -99,6 +99,7 @@ void main() {
     expect(sale.items, hasLength(2));
     expect(sale.items[0].toJson(), {
       'productId': 'p-rose',
+      'productName': 'Rose bunch',
       'qty': 2.0,
       'sellingPrice': 120.5,
       'costPrice': 80.0,
@@ -127,6 +128,8 @@ void main() {
       'category': 'Rent',
       'amount': 15000.0,
       'description': 'March rent',
+      'employeeId': null,
+      'payPeriod': null,
     });
 
     expect(Db.employees.get('m-1')!.toJson(), {
@@ -159,7 +162,8 @@ void main() {
       },
     });
     expect(settings.get('stock_history'), [
-      {'productId': 'p-rose', 'delta': -2.0, 'at': '2025-03-14T10:30:15.250'},
+      {'productId': 'p-rose',
+      'delta': -2.0, 'at': '2025-03-14T10:30:15.250'},
     ]);
     expect(settings.get('logo_bytes'), isA<Uint8List>());
     expect(settings.get('logo_bytes'), [0, 1, 2, 250, 255]);

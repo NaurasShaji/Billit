@@ -13,6 +13,8 @@ class Expense {
   String category;
   double amount;
   String description;
+  String? employeeId;
+  String? payPeriod;
 
   Expense({
     required this.id,
@@ -20,6 +22,8 @@ class Expense {
     required this.category,
     required this.amount,
     required this.description,
+    this.employeeId,
+    this.payPeriod,
   });
 
   Map<String, dynamic> toJson() => {
@@ -28,6 +32,8 @@ class Expense {
         'category': category,
         'amount': amount,
         'description': description,
+        'employeeId': employeeId,
+        'payPeriod': payPeriod,
       };
 
   static Expense fromJson(Map<String, dynamic> json) {
@@ -37,6 +43,8 @@ class Expense {
       category: json['category'] as String,
       amount: (json['amount'] as num).toDouble(),
       description: json['description'] as String,
+      employeeId: json['employeeId'] as String?,
+      payPeriod: json['payPeriod'] as String?,
     );
   }
 }

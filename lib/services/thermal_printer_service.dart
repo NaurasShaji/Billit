@@ -1,9 +1,9 @@
+import 'package:billit/services/sale_logic.dart';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart' show debugPrint;
 
 import 'package:billit/models/sale.dart';
-import 'package:billit/models/product.dart';
 import 'package:intl/intl.dart';
 import 'package:print_bluetooth_thermal/print_bluetooth_thermal.dart';
 import 'package:flutter_thermal_printer/flutter_thermal_printer.dart';
@@ -16,6 +16,8 @@ import '../utils/platform_support.dart';
 
 import 'package:permission_handler/permission_handler.dart';
 import '../data/database.dart';
+
+import 'receipt_format.dart';
 
 class ThermalPrinterService {
   // Keep raster graphics small enough for thermal-printer dot widths. Large
@@ -98,7 +100,12 @@ class ThermalPrinterService {
 
   Future<void> connect(BluetoothInfo device) async {
     try {
-      await PrintBluetoothThermal.connect(macPrinterAddress: device.macAdress);
+      if (await isConnected) await disconnect();
+      if (await isConnected ||
+          !await PrintBluetoothThermal.connect(macPrinterAddress: device.macAdress)) {
+        throw StateError('Could not connect to the selected printer.');
+      }
+      await savePrinter(device.macAdress);
     } catch (e) {
       debugPrint('Connection error: $e');
       rethrow;
@@ -123,7 +130,11 @@ class ThermalPrinterService {
     }
   }
 
+  static bool _printing = false;
+
   Future<bool> printInvoice(Sale sale) async {
+    if (_printing) return false;
+    _printing = true;
     try {
       final settings = Db.settings;
       final connectionType =
@@ -135,6 +146,8 @@ class ThermalPrinterService {
     } catch (e) {
       debugPrint('Printing error: $e');
       return false;
+    } finally {
+      _printing = false;
     }
   }
 
@@ -217,59 +230,19 @@ class ThermalPrinterService {
         debugPrint('- ${d.name} (${d.macAdress})');
       }
 
-      // Check for saved printer
       final savedMac = await getSavedPrinter();
-      debugPrint('Saved printer MAC: $savedMac');
-
-      bool connected = await isConnected;
-
-      // 1. Try saved printer first
-      if (!connected && savedMac != null) {
-        try {
-          final savedDevice = devices.firstWhere((d) => d.macAdress == savedMac,
-              orElse: () => devices
-                  .first // Fallback (shouldn't happen if logic is correct, but safe)
-              );
-
-          if (savedDevice.macAdress == savedMac) {
-            debugPrint(
-                'Attempting to connect to SAVED printer: ${savedDevice.name}...');
-            await connect(savedDevice);
-            connected = await isConnected;
-            debugPrint('Connection result for saved printer: $connected');
-          }
-        } catch (e) {
-          debugPrint('Failed to connect to saved printer: $e');
-        }
+      if (savedMac == null || savedMac.isEmpty) return false;
+      final selected = devices.where((d) => d.macAdress == savedMac).firstOrNull;
+      if (selected == null) return false;
+      // A global connection flag gives no information about its target.
+      if (await isConnected) {
+        await disconnect();
+        if (await isConnected) return false;
       }
-
-      // 2. If not connected, try all devices one by one
-      if (!connected && devices.isNotEmpty) {
-        debugPrint('Not connected to saved printer, trying all devices...');
-        for (var device in devices) {
-          try {
-            debugPrint(
-                'Attempting to connect to: ${device.name} (${device.macAdress})...');
-            await connect(device);
-            connected = await isConnected;
-
-            if (connected) {
-              debugPrint('Successfully connected to ${device.name}');
-              // Optionally auto-save this if it works? For now, let user choose explicitly.
-              break;
-            } else {
-              debugPrint('Failed to connect to ${device.name}, trying next...');
-            }
-          } catch (e) {
-            debugPrint('Error connecting to ${device.name}: $e');
-          }
-        }
-      }
-
-      if (!connected) {
-        debugPrint('Could not establish connection to thermal printer');
+      if (!await PrintBluetoothThermal.connect(macPrinterAddress: savedMac)) {
         return false;
       }
+      if (savedMac != await getSavedPrinter()) return false;
 
       // Print using ESC/POS commands with logo
       debugPrint('Generating ticket for 80mm printer...');
@@ -332,6 +305,7 @@ class ThermalPrinterService {
         invoiceLogo = null;
       }
     }
+    final discounts = lineDiscounts(sale);
     final configuredTitle = template['headerTitle']?.toString().trim() ?? '';
     final invoiceHeading = configuredTitle.isEmpty ||
             (configuredTitle == 'INVOICE' && sale.gstEnabled)
@@ -416,14 +390,14 @@ class ThermalPrinterService {
         final product = Db.products.get(item.productId);
         final rowValues = <String, String>{
           'serial': '${i + 1}',
-          'product': product?.name ?? 'Unknown Product',
-          'hsn': item.hsnCode.isNotEmpty
+          'product': item.productName,
+          'hsn': (item.nameAtSale != null || item.hsnCode.isNotEmpty)
               ? item.hsnCode
               : (product?.hsnCode ?? '-'),
-          'quantity': _formatPercent(item.qty),
+          'quantity': quantityText(item.qty),
           'unit': item.unitLabel,
           'rate': _formatRupees(item.sellingPrice),
-          'discount': '-',
+          'discount': _formatRupees(discounts[i]),
           'gst_rate': sale.gstEnabled
               ? '${_formatPercent(item.gstRate ?? 0)}%'
               : '-',
@@ -506,10 +480,6 @@ class ThermalPrinterService {
       return bytes;
     }
 
-    // Currency symbol - fallback to Rs. if printer doesn't support ₹
-    const String currencySymbol =
-        'Rs.'; // Changed to Rs. to avoid encoding errors
-
     // Render the configured logo before the business name.
     if (invoiceLogo != null) bytes += generator.image(invoiceLogo);
     // Print the configured business name in the receipt header.
@@ -581,36 +551,7 @@ class ThermalPrinterService {
       'tax': 'TAX',
       'amount': 'AMOUNT',
     };
-    const preferredWidths = {
-      'serial': 3,
-      'product': 20,
-      'hsn': 7,
-      'quantity': 5,
-      'unit': 4,
-      'rate': 9,
-      'discount': 7,
-      'gst_rate': 5,
-      'tax': 8,
-      'amount': 10
-    };
-    final widths = <int>[];
-    for (final id in configuredColumns) {
-      widths.add(preferredWidths[id] ?? 6);
-    }
-    final preferredTotal = widths.fold<int>(0, (sum, width) => sum + width);
-    if (preferredTotal > lineWidth) {
-      for (var i = 0; i < widths.length; i++) {
-        widths[i] =
-            (widths[i] * lineWidth / preferredTotal)
-                .floor()
-                .clamp(3, lineWidth)
-                .toInt();
-      }
-    } else if (widths.isNotEmpty) {
-      final productIndex = configuredColumns.indexOf('product');
-      widths[productIndex >= 0 ? productIndex : widths.length - 1] +=
-          lineWidth - widths.fold<int>(0, (sum, width) => sum + width);
-    }
+    final widths = receiptWidths(configuredColumns, lineWidth);
     String fitCell(String value, int width, {bool left = false}) {
       final text = value.length > width ? value.substring(0, width) : value;
       return left ? text.padRight(width) : text.padLeft(width);
@@ -644,13 +585,13 @@ class ThermalPrinterService {
       final product = Db.products.get(item.productId);
       final values = <String, String>{
         'serial': '${itemIndex + 1}',
-        'product': product?.name ?? 'Unknown Product',
+        'product': item.productName,
         'hsn':
-            item.hsnCode.isNotEmpty ? item.hsnCode : (product?.hsnCode ?? '-'),
-        'quantity': _formatPercent(item.qty),
+            (item.nameAtSale != null || item.hsnCode.isNotEmpty) ? item.hsnCode : (product?.hsnCode ?? '-'),
+        'quantity': quantityText(item.qty),
         'unit': item.unitLabel,
         'rate': _formatRupees(item.sellingPrice),
-        'discount': '-',
+        'discount': _formatRupees(discounts[itemIndex]),
         'gst_rate': sale.gstEnabled
             ? '${_formatPercent(item.gstRate ?? 0)}%'
             : '-',
@@ -659,11 +600,10 @@ class ThermalPrinterService {
             : '-',
         'amount': _formatRupees(item.subtotal),
       };
-      bytes += generator.text([
-        for (var i = 0; i < configuredColumns.length; i++)
-          fitCell(values[configuredColumns[i]] ?? '', widths[i],
-              left: configuredColumns[i] == 'product'),
-      ].join());
+      final cells = [for (final id in configuredColumns) values[id] ?? ''];
+      for (final row in receiptRows(configuredColumns, cells, widths)) {
+        bytes += generator.text(row);
+      }
       // Always separate products on 80mm receipts. The table-border
       // preference still controls the table/header rules, not row legibility.
       bytes += generator.text('-' * lineWidth);

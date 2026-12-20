@@ -1,3 +1,4 @@
+import 'package:billit/services/sale_logic.dart';
 import 'package:flutter/foundation.dart';
 import '../models/models.dart';
 
@@ -30,7 +31,7 @@ class CartService extends ChangeNotifier {
     final existingIndex =
         _items.indexWhere((i) => i.productId == item.productId);
     if (existingIndex != -1) {
-      _items[existingIndex].qty += item.qty;
+      _items[existingIndex].qty = stockRound(_items[existingIndex].qty + item.qty);
       _items[existingIndex].subtotal =
           _items[existingIndex].qty * _items[existingIndex].sellingPrice;
     } else {
@@ -82,7 +83,7 @@ class CartService extends ChangeNotifier {
   // Check if product can be added to cart
   bool canAddToCart(Product product, double quantityToAdd) {
     final cartQuantity = getCartQuantity(product.id);
-    return (product.stock - cartQuantity) >= quantityToAdd;
+    return quantityToAdd > 0 && stockRound(product.stock - cartQuantity) >= quantityToAdd;
   }
 
   // Get current cart quantity for a product
@@ -93,6 +94,6 @@ class CartService extends ChangeNotifier {
 
   // Get available stock for a product (stock - cart quantity)
   double getAvailableStock(Product product) {
-    return product.stock - getCartQuantity(product.id);
+    return stockRound(product.stock - getCartQuantity(product.id));
   }
 }

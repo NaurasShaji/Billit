@@ -1,3 +1,4 @@
+import 'package:billit/services/sale_logic.dart';
 import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 import '../../../models/employee.dart';
@@ -449,7 +450,7 @@ class _AddEmployeeScreenState extends State<AddEmployeeScreen> {
   Future<void> _addEmployee() async {
     if (_isLoading || !_formKey.currentState!.validate()) return;
 
-    final wage = double.tryParse(_wageController.text.trim());
+    final wage = finiteNumber(_wageController.text.trim());
     if (wage == null || wage <= 0) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Enter a wage greater than 0.')),
@@ -646,7 +647,7 @@ class _EditEmployeeScreenState extends State<EditEmployeeScreen> {
 
   Future<void> _save() async {
     if (!_formKey.currentState!.validate()) return;
-    final wage = double.tryParse(_wageController.text.trim());
+    final wage = finiteNumber(_wageController.text.trim());
     if (wage == null || wage <= 0) return;
 
     setState(() => _saving = true);
@@ -750,7 +751,7 @@ class _EditEmployeeScreenState extends State<EditEmployeeScreen> {
                       ),
                       validator: (value) {
                         final amount =
-                            double.tryParse((value ?? '').trim());
+                            finiteNumber((value ?? '').trim());
                         return amount == null || amount <= 0
                             ? 'Enter a valid amount'
                             : null;

@@ -1,3 +1,5 @@
+import 'package:billit/services/sale_logic.dart';
+import 'package:billit/services/receipt_format.dart';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
@@ -66,6 +68,7 @@ class ThermalPreviewDialog extends StatelessWidget {
   }
 
   Widget _buildReceipt(Map<String, dynamic> template, bool is58mm) {
+    final discounts = lineDiscounts(sale);
     final settings = Db.settings;
     final name = settings.get('business_name', defaultValue: '').toString().trim();
     final address = settings.get('business_address', defaultValue: '').toString().trim();
@@ -113,7 +116,7 @@ class ThermalPreviewDialog extends StatelessWidget {
       if (is58mm) ...sale.items.asMap().entries.map((entry) {
         final item = entry.value;
         final product = Db.products.get(item.productId);
-        final values = _itemValues(entry.key, item, product);
+        final values = _itemValues(entry.key, item, product, discounts[entry.key]);
         return Padding(
           padding: const EdgeInsets.symmetric(vertical: 2),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -133,7 +136,7 @@ class ThermalPreviewDialog extends StatelessWidget {
           final product = Db.products.get(item.productId);
           return Padding(
             padding: const EdgeInsets.symmetric(vertical: 2),
-            child: Text(_format80Row(columns, _itemValues(entry.key, item, product)),
+            child: Text(_format80Row(columns, _itemValues(entry.key, item, product, discounts[entry.key])),
               style: const TextStyle(fontFamily: 'monospace', fontSize: 8.5)),
           );
         }),
@@ -194,14 +197,14 @@ class ThermalPreviewDialog extends StatelessWidget {
     } catch (_) { return const SizedBox.shrink(); }
   }
 
-  Map<String, String> _itemValues(int index, SaleItem item, Product? product) => {
+  Map<String, String> _itemValues(int index, SaleItem item, Product? product, double discount) => {
     'serial': '${index + 1}',
-    'product': product?.name ?? 'Unknown Product',
-    'hsn': item.hsnCode.isNotEmpty ? item.hsnCode : (product?.hsnCode ?? '-'),
-    'quantity': item.qty.toString(),
+    'product': item.productName,
+    'hsn': (item.nameAtSale != null || item.hsnCode.isNotEmpty) ? item.hsnCode : (product?.hsnCode ?? '-'),
+    'quantity': quantityText(item.qty),
     'unit': item.unitLabel,
     'rate': _money(item.sellingPrice),
-    'discount': '-',
+    'discount': _money(discount),
     'gst_rate': sale.gstEnabled ? '${_pct(item.gstRate ?? 0)}%' : '-',
     'tax': sale.gstEnabled ? _money(item.cgstAmount + item.sgstAmount + item.igstAmount) : '-',
     'amount': _money(item.subtotal),
@@ -225,27 +228,7 @@ class ThermalPreviewDialog extends StatelessWidget {
       _format80Cells(columns, columns.map((id) => values[id] ?? '').toList());
 
   String _format80Cells(List<String> columns, List<String> values) {
-    const preferred = <String, int>{
-      'serial': 3, 'product': 20, 'hsn': 7, 'quantity': 5, 'unit': 4,
-      'rate': 9, 'discount': 7, 'gst_rate': 5, 'tax': 8, 'amount': 10,
-    };
-    final widths = columns.map((id) => preferred[id] ?? 6).toList();
-    final total = widths.fold<int>(0, (sum, width) => sum + width);
-    if (total > 48) {
-      for (var i = 0; i < widths.length; i++) {
-        widths[i] = (widths[i] * 48 / total).floor().clamp(3, 48);
-      }
-    } else if (widths.isNotEmpty) {
-      final productIndex = columns.indexOf('product');
-      widths[productIndex >= 0 ? productIndex : widths.length - 1] +=
-          48 - widths.fold<int>(0, (sum, width) => sum + width);
-    }
-    return List.generate(columns.length, (i) {
-      final value = values[i];
-      final width = widths[i];
-      final fitted = value.length > width ? value.substring(0, width) : value;
-      return columns[i] == 'product' ? fitted.padRight(width) : fitted.padLeft(width);
-    }).join();
+    return receiptRows(columns, values, receiptWidths(columns, 48)).join('\n');
   }
 
   Widget _tableHeader(List<String> columns, Map<String, dynamic> custom) =>

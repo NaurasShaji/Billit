@@ -1,3 +1,4 @@
+import 'package:billit/services/sale_logic.dart';
 import 'package:excel_community/excel_community.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -124,12 +125,12 @@ class _BulkImportProductsScreenState extends State<BulkImportProductsScreen> {
         final gstText = _readOptionalColumn(row, gstColumn, '').trim();
 
         String? error;
-        final sellingPrice = double.tryParse(sellingText.replaceAll(',', ''));
-        final costPrice = double.tryParse(costText.replaceAll(',', ''));
-        final stock = double.tryParse(stockText.replaceAll(',', ''));
+        final sellingPrice = spreadsheetNumber(sellingText);
+        final costPrice = spreadsheetNumber(costText);
+        final stock = spreadsheetNumber(stockText);
         final gstRate = gstText.isEmpty
             ? null
-            : double.tryParse(gstText.replaceAll('%', '').trim());
+            : finiteNumber(gstText.replaceAll('%', '').trim());
 
         UnitType unit;
         switch (_normaliseHeader(unitText)) {

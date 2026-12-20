@@ -1,3 +1,4 @@
+import 'package:billit/services/sale_logic.dart';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:intl/intl.dart';
@@ -16,12 +17,36 @@ class InvoicePdf {
   final String filename;
 }
 
+/// Present exclusive tax in line prices when the normal layout hides the tax rows.
+Sale normalInvoice(Sale source) {
+  final sale = Sale.fromJson(source.toJson());
+  final gross = paise(source.totalAmount) + paise(source.discount);
+  final weights = source.items.map((line) => paise(line.subtotal)).toList();
+  final discount = allocate(paise(source.discount), weights);
+  final lines = reportedLines(source);
+  var remaining = gross;
+  for (var i = 0; i < lines.length; i++) {
+    final amount = i == lines.length - 1 ? remaining : paise(lines[i].totalAmount) + discount[i];
+    remaining -= amount;
+    final item = sale.items[i];
+    item.subtotal = amount / 100;
+    if (item.qty > 0) item.sellingPrice = item.subtotal / item.qty;
+  }
+  sale
+    ..gstEnabled = false
+    ..customerGstin = ''
+    ..cgstAmount = 0
+    ..sgstAmount = 0
+    ..igstAmount = 0;
+  return sale;
+}
+
 class PdfService {
   // Thermal printer configurations
   static const double thermalWidth58mm = 164.0; // 58mm width
   static const double thermalWidth80mm = 227.0; // 80mm width
 
-  static Future<void> generateInvoice(
+  static Future<bool> generateInvoice(
     Sale sale, {
     ThermalSize thermalSize = ThermalSize.mm80,
     bool includeHeader = true,
@@ -39,7 +64,7 @@ class PdfService {
       fullPage: fullPage,
     );
     if (share) {
-      await Share.shareXFiles(
+      final result = await Share.shareXFiles(
         [
           XFile.fromData(
             pdf.bytes,
@@ -49,14 +74,15 @@ class PdfService {
         ],
         subject: pdf.filename,
       );
-      return;
+      return result.status == ShareResultStatus.success;
     }
-    await saveBytesWithPicker(
+    final saved = await saveBytesWithPicker(
       dialogTitle: 'Save invoice PDF',
       fileName: pdf.filename,
       allowedExtensions: const ['pdf'],
       bytes: pdf.bytes,
     );
+    return saved != null;
   }
 
   /// Builds the configured invoice PDF without opening a save/share dialog.
@@ -70,6 +96,7 @@ class PdfService {
     bool forceA4 = false,
     Map<String, dynamic>? templateOverride,
   }) async {
+    if (!includeGST && sale.gstEnabled) sale = normalInvoice(sale);
     final doc = pw.Document();
     // The customisation screen supplies its unsaved values here so the live
     // preview uses the exact same PDF layout as the final invoice.
@@ -145,6 +172,7 @@ class PdfService {
               qrImage,
               includeHeader,
               includeFooter,
+              template,
             ),
           ),
         ),
@@ -428,10 +456,9 @@ class PdfService {
       );
 
     // ---- Items table (always shows at least 10 rows) -------------------
-    String qtyText(double q) => q == q.roundToDouble()
-        ? q.toInt().toString()
-        : q.toStringAsFixed(2).replaceFirst(RegExp(r'0+$'), '');
+    String qtyText(double q) => quantityText(q);
 
+    final discounts = lineDiscounts(sale);
     String cellValue(int i, String id) {
       final item = sale.items[i];
       final product = productsBox.get(item.productId);
@@ -439,9 +466,9 @@ class PdfService {
         case 'serial':
           return '${i + 1}';
         case 'product':
-          return product?.name ?? 'Unknown Product';
+          return item.productName;
         case 'hsn':
-          return item.hsnCode.isNotEmpty ? item.hsnCode : (product?.hsnCode ?? '-');
+          return (item.nameAtSale != null || item.hsnCode.isNotEmpty) ? item.hsnCode : (product?.hsnCode ?? '-');
         case 'quantity':
           return qtyText(item.qty);
         case 'unit':
@@ -449,11 +476,7 @@ class PdfService {
         case 'rate':
           return money(item.sellingPrice);
         case 'discount':
-          // Sale discounts are stored at invoice level. Allocate the total
-          // proportionally across lines for a meaningful per-row display.
-          return subtotal > 0
-              ? money(sale.discount * item.subtotal / subtotal)
-              : money(0);
+          return money(discounts[i]);
         case 'gst_rate':
           return displayGst ? '${(item.gstRate ?? 0.0).toStringAsFixed(2)}%' : '-';
         case 'tax':
@@ -922,19 +945,26 @@ class PdfService {
     pw.ImageProvider? qrImage,
     bool includeHeader,
     bool includeFooter,
+    Map<String, dynamic> template,
   ) {
     final bool is58mm = thermalSize == ThermalSize.mm58;
     final double contentWidth = is58mm ? 156 : 219;
-    final double itemWidth = is58mm ? 78 : 106;
-    final double qtyWidth = is58mm ? 18 : 22;
-    final double rateWidth = is58mm ? 30 : 45;
-    final double amountWidth = is58mm ? 30 : 46;
-    final double fontSize = is58mm ? 6.5 : 8;
+    final fontSize = (template['fontSize'] as num).toDouble();
+    final columns = (template['columns'] as List).cast<String>();
+    final labels = template['columnLabels'] as Map? ?? const {};
+    final discounts = lineDiscounts(sale);
+    String labelFor(String id) {
+      final label = labels[id]?.toString().trim() ?? '';
+      return label.isEmpty ? _invoiceColumnLabel(id) : label;
+    }
+    final customTitle = template['headerTitle']?.toString().trim() ?? '';
+    final title = customTitle.isEmpty || customTitle == 'INVOICE'
+        ? (sale.gstEnabled ? 'TAX INVOICE' : 'INVOICE') : customTitle;
     final subtotal = sale.items.fold(0.0, (sum, item) => sum + item.subtotal);
     final settings = Db.settings;
     final businessName =
         settings.get('business_name', defaultValue: 'Business Name').toString();
-    final footerText = settings
+    final footerText = template['footerText']?.toString() ?? settings
         .get('invoice_footer_text',
             defaultValue: 'Thank you for your business.')
         .toString()
@@ -948,23 +978,23 @@ class PdfService {
 
     return [
       if (includeHeader) ...[
-        pw.Text(businessName,
+        if (template['showBusinessName'] == true) pw.Text(businessName,
             style: pw.TextStyle(
                 fontSize: fontSize + 4, fontWeight: pw.FontWeight.bold),
             textAlign: pw.TextAlign.center),
-        if (businessAddress.isNotEmpty)
+        if (template['showAddress'] == true && businessAddress.isNotEmpty)
           pw.Text(businessAddress,
               style: pw.TextStyle(fontSize: fontSize),
               textAlign: pw.TextAlign.center),
-        if (businessPhone.isNotEmpty)
+        if (template['showPhone'] == true && businessPhone.isNotEmpty)
           pw.Text(businessPhone,
               style: pw.TextStyle(fontSize: fontSize),
               textAlign: pw.TextAlign.center),
-        if (businessGstin.isNotEmpty)
+        if (template['showBusinessGstin'] == true && businessGstin.isNotEmpty)
           pw.Text('GSTIN: $businessGstin',
               style: pw.TextStyle(fontSize: fontSize),
               textAlign: pw.TextAlign.center),
-        pw.Text('INVOICE',
+        pw.Text(title,
             style: pw.TextStyle(
                 fontSize: fontSize + 1, fontWeight: pw.FontWeight.bold),
             textAlign: pw.TextAlign.center),
@@ -976,43 +1006,33 @@ class PdfService {
       if (sale.customerName.isNotEmpty)
         _thermalInfoRow('Customer:',
             _truncateText(sale.customerName, is58mm ? 15 : 32), fontSize),
-      if (sale.customerPhone.isNotEmpty)
+      if (template['showCustomerPhone'] == true && sale.customerPhone.isNotEmpty)
         _thermalInfoRow('Phone:', sale.customerPhone, fontSize),
-      _thermalInfoRow('Payment:', sale.payment.name.toUpperCase(), fontSize),
-      _thermalSeparator(contentWidth),
-      _thermalTableRow('ITEM', 'PRICE', 'QTY', 'AMT', itemWidth, rateWidth,
-          qtyWidth, amountWidth, fontSize,
-          bold: true),
+      if (template['showCustomerGstin'] == true && sale.gstEnabled && sale.customerGstin.isNotEmpty)
+        _thermalInfoRow('GSTIN:', sale.customerGstin, fontSize),
+      if (template['showPaymentMethod'] == true)
+        _thermalInfoRow('Payment:', sale.payment.name.toUpperCase(), fontSize),
       _thermalSeparator(contentWidth),
       ...sale.items.asMap().entries.expand((entry) {
-        final itemNumber = entry.key + 1;
         final item = entry.value;
-        final product = Db.products.get(item.productId);
-        final productName = _truncateText(
-            '$itemNumber. ${product?.name ?? 'Unknown Product'}',
-            is58mm ? 15 : 24);
-        final qty =
-            _fmtQty(item.qty);
-        final unitLabel = item.unitLabel.isNotEmpty
-            ? item.unitLabel
-            : (product?.unit.name ?? '');
+        final values = <String, String>{
+          'serial': '${entry.key + 1}',
+          'product': item.productName,
+          'hsn': item.hsnCode,
+          'quantity': quantityText(item.qty),
+          'unit': item.unitLabel,
+          'rate': 'Rs.${item.sellingPrice.toStringAsFixed(2)}',
+          'amount': 'Rs.${item.subtotal.toStringAsFixed(2)}',
+          'discount': discounts[entry.key].toStringAsFixed(2),
+          'gst_rate': sale.gstEnabled ? '${item.gstRate ?? 0}%' : '-',
+          'tax': sale.gstEnabled ? (item.cgstAmount + item.sgstAmount + item.igstAmount).toStringAsFixed(2) : '-',
+        };
         return <pw.Widget>[
-          _thermalTableRow(
-            productName,
-            'Rs.${item.sellingPrice.toStringAsFixed(2)}',
-            qty,
-            'Rs.${item.subtotal.toStringAsFixed(2)}',
-            itemWidth,
-            rateWidth,
-            qtyWidth,
-            amountWidth,
-            fontSize,          ),
-          if (unitLabel.isNotEmpty)
-            pw.Text('  Unit: $unitLabel',
-                style: pw.TextStyle(fontSize: fontSize - 1)),
+          for (final id in columns)
+            _thermalInfoRow('${labelFor(id)}:', values[id] ?? '-', fontSize),
+          _thermalSeparator(contentWidth),
         ];
       }),
-      _thermalSeparator(contentWidth),
       _thermalTotalRow('Subtotal:', 'Rs.${subtotal.toStringAsFixed(2)}',
           contentWidth, fontSize),
       if (sale.discount > 0)
@@ -1038,7 +1058,7 @@ class PdfService {
       _thermalTotalRow('TOTAL:', 'Rs.${sale.totalAmount.toStringAsFixed(2)}',
           contentWidth, fontSize + 3,
           bold: true),
-      if (qrImage != null) ...[
+      if (template['showQr'] == true && qrImage != null) ...[
         pw.SizedBox(height: 5),
         pw.Text(
           'SCAN & PAY',
@@ -1072,40 +1092,6 @@ class PdfService {
                     fontSize: fontSize, fontWeight: pw.FontWeight.bold))),
         pw.Expanded(
             child: pw.Text(value, style: pw.TextStyle(fontSize: fontSize))),
-      ],
-    );
-  }
-
-  static pw.Widget _thermalTableRow(
-    String item,
-    String qty,
-    String rate,
-    String amount,
-    double itemWidth,
-    double qtyWidth,
-    double rateWidth,
-    double amountWidth,
-    double fontSize, {
-    bool bold = false,
-  }) {
-    final style = pw.TextStyle(
-        fontSize: fontSize,
-        fontWeight: bold ? pw.FontWeight.bold : pw.FontWeight.normal);
-    return pw.Row(
-      crossAxisAlignment: pw.CrossAxisAlignment.start,
-      children: [
-        pw.SizedBox(
-            width: itemWidth, child: pw.Text(item, style: style, maxLines: 1)),
-        pw.SizedBox(
-            width: rateWidth,
-            child: pw.Text(rate, style: style, textAlign: pw.TextAlign.right)),
-        pw.SizedBox(
-            width: qtyWidth,
-            child: pw.Text(qty, style: style, textAlign: pw.TextAlign.right)),
-        pw.SizedBox(
-            width: amountWidth,
-            child:
-                pw.Text(amount, style: style, textAlign: pw.TextAlign.right)),
       ],
     );
   }
@@ -1392,7 +1378,7 @@ class PdfService {
     final bool isWide = thermalSize == ThermalSize.mm80;
     final bool is58mm = thermalSize == ThermalSize.mm58;
     final product = Db.products.get(item.productId);
-    final productName = product?.name ?? 'Unknown Product';
+    final productName = item.productName;
     final qty = _fmtQty(item.qty);
     final unitLabel =
         item.unitLabel.isNotEmpty ? item.unitLabel : (product?.unit.name ?? '');

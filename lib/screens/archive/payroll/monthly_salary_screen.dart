@@ -1,3 +1,5 @@
+import 'package:billit/services/payroll.dart';
+import 'package:billit/services/sale_logic.dart';
 import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 import 'package:intl/intl.dart';
@@ -80,6 +82,9 @@ class MonthlySalaryScreen extends StatelessWidget {
 
               return Column(
                 children: [
+                  if (monthPayments.any((ex) => ex.employeeId == null))
+                    const ListTile(leading: Icon(Icons.warning_amber),
+                      title: Text('Unlinked legacy payments. Review expenses before paying.')),
                   // Summary Header Card
                   Container(
                     margin: const EdgeInsets.fromLTRB(16, 12, 16, 8),
@@ -149,7 +154,7 @@ class MonthlySalaryScreen extends StatelessWidget {
                               Expanded(
                                 child: _buildSummaryItem(
                                   'Paid This Month',
-                                  '${monthlyEmployees.where((e) => monthPayments.any((ex) => ex.description == 'Monthly salary paid to ${e.name}')).length}',
+                                  '${monthlyEmployees.where((e) => monthPayments.any((ex) => matchesPayment(ex, e))).length}',
                                   Icons.check_circle_outlined,
                                   Colors.green,
                                 ),
@@ -170,11 +175,7 @@ class MonthlySalaryScreen extends StatelessWidget {
                         final e = monthlyEmployees[index];
                         final controller = TextEditingController(
                             text: e.wage.toStringAsFixed(2));
-                        // Exact text match: a plain "contains" marked "Ann" as
-                        // paid whenever "Joanna" had been paid.
-                        final isPaidThisMonth = monthPayments.any((ex) =>
-                            ex.description ==
-                            'Monthly salary paid to ${e.name}');
+                        final isPaidThisMonth = monthPayments.any((ex) => matchesPayment(ex, e));
 
                         return Container(
                           margin: const EdgeInsets.only(bottom: 12),
@@ -417,7 +418,7 @@ class MonthlySalaryScreen extends StatelessWidget {
     EntityStore<Expense> expBox,
     NumberFormat currency,
   ) async {
-    final amount = double.tryParse(controller.text.trim());
+    final amount = finiteNumber(controller.text.trim());
 
     if (amount == null || amount <= 0) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -494,15 +495,24 @@ class MonthlySalaryScreen extends StatelessWidget {
     );
 
     if (shouldProceed == true) {
+      final paidAt = DateTime.now();
       final expense = Expense(
         id: const Uuid().v4(),
-        date: DateTime.now(),
+        date: paidAt,
+        employeeId: employee.id,
+        payPeriod: payPeriod(paidAt, true),
         category: 'Salary-Monthly',
         amount: amount,
         description: 'Monthly salary paid to ${employee.name}',
       );
 
-      await expBox.put(expense.id, expense);
+      try {
+        await expBox.put(expense.id, expense);
+      } catch (e) {
+        if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Payment could not be recorded. Check existing payments. $e')));
+        return;
+      }
 
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

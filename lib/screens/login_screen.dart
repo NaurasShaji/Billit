@@ -20,6 +20,7 @@ class _LoginScreenState extends State<LoginScreen>
   @override
   void initState() {
     super.initState();
+    if (context.read<AuthService>().needsSetup) _selectedRole = UserType.admin;
   }
 
   @override
@@ -659,6 +660,12 @@ class _LoginScreenState extends State<LoginScreen>
     setState(() => _loading = true);
 
     final auth = context.read<AuthService>();
+    if (auth.needsSetup && _selectedRole == UserType.worker) {
+      setState(() => _loading = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('An admin must finish account setup first.')));
+      return;
+    }
     final success = await auth.loginAsRole(
       _passwordController.text,
       userType: _selectedRole,
@@ -690,5 +697,61 @@ class _LoginScreenState extends State<LoginScreen>
         ),
       );
     }
+  }
+}
+
+class AccountSetupScreen extends StatefulWidget {
+  const AccountSetupScreen({super.key});
+  @override
+  State<AccountSetupScreen> createState() => _AccountSetupState();
+}
+
+class _AccountSetupState extends State<AccountSetupScreen> {
+  final _form = GlobalKey<FormState>();
+  final _admin = TextEditingController();
+  final _worker = TextEditingController();
+  bool _busy = false;
+
+  @override
+  void dispose() {
+    _admin.dispose();
+    _worker.dispose();
+    super.dispose();
+  }
+
+  List<Widget> _fields(String role, TextEditingController input) => [
+    TextFormField(controller: input, obscureText: true,
+      decoration: InputDecoration(labelText: 'New $role password'),
+      validator: (v) => AuthService.validNewPassword(v ?? '') ? null : 'Use 6+ letters or digits. Avoid defaults.'),
+    TextFormField(obscureText: true,
+      decoration: InputDecoration(labelText: 'Confirm $role password'),
+      validator: (v) => v == input.text ? null : 'Passwords differ'),
+    const SizedBox(height: 16),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final auth = context.watch<AuthService>();
+    return Scaffold(
+      appBar: AppBar(title: const Text('Set up Billit accounts')),
+      body: Center(child: SingleChildScrollView(padding: const EdgeInsets.all(24),
+        child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 420),
+          child: Form(key: _form, child: Column(mainAxisSize: MainAxisSize.min, children: [
+            const Text('Set private passwords before using this shop. Sign in as admin after setup to configure account recovery in Settings.'),
+            const SizedBox(height: 16),
+            if (auth.needsAdmin) ..._fields('admin', _admin),
+            if (auth.needsWorker) ..._fields('worker', _worker),
+            FilledButton(onPressed: _busy ? null : () async {
+              if (!_form.currentState!.validate()) return;
+              setState(() => _busy = true);
+              try {
+                await auth.configureAccounts(_admin.text, _worker.text);
+              } catch (e) {
+                if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+              } finally {
+                if (mounted) setState(() => _busy = false);
+              }
+            }, child: const Text('Save and sign in')),
+          ]))))));
   }
 }

@@ -1,0 +1,49 @@
+name: Billit checks
+on:
+  push:
+    branches: [codex/billit-audit-fixes]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.0'
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter analyze --no-fatal-infos --no-fatal-warnings
+      - run: flutter test --reporter expanded
+        if: success() || failure()
+      - run: flutter build apk --debug
+        if: success() && github.event_name == 'push'
+
+  web:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.0'
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - name: Compile release web app
+        run: |
+          log="$RUNNER_TEMP/billit-web.log"
+          if ! flutter build web --release >"$log" 2>&1; then
+            grep -m 10 -E ' => | => dart:|package:.+ -> |Context:|\.dart:[0-9]+:[0-9]+:' "$log" | cut -c1-480 || true
+            grep -m 18 -E 'Error:|Error |Failed to compile|Exception|Target .*failed|^lib/.*dart:' "$log" | cut -c1-400 || true
+            tail -c 700 "$log"
+            exit 1
+          fi
+          tail -c 512 "$log"
+      - run: test -s build/web/sqlite3.wasm

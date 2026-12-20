@@ -1,3 +1,6 @@
+import 'package:billit/services/sale_logic.dart';
+import 'package:provider/provider.dart';
+import 'package:billit/services/auth_service.dart';
 import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 import '../models/models.dart';
@@ -60,8 +63,8 @@ class _ManageProductScreenState extends State<ManageProductScreen> {
   }
 
   void _calculateProfitMargin() {
-    final selling = double.tryParse(_sellingPriceController.text) ?? 0;
-    final cost = double.tryParse(_costPriceController.text) ?? 0;
+    final selling = finiteNumber(_sellingPriceController.text) ?? 0;
+    final cost = finiteNumber(_costPriceController.text) ?? 0;
     setState(() {
       _profitMargin = selling - cost;
       _showProfitMargin = cost > 0;
@@ -111,7 +114,7 @@ class _ManageProductScreenState extends State<ManageProductScreen> {
     }
 
     final gstRateText = _gstRateController.text.trim();
-    final gstRate = gstRateText.isEmpty ? null : double.tryParse(gstRateText);
+    final gstRate = gstRateText.isEmpty ? null : finiteNumber(gstRateText);
     if (gstRateText.isNotEmpty &&
         (gstRate == null || gstRate < 0 || gstRate > 100)) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -122,9 +125,9 @@ class _ManageProductScreenState extends State<ManageProductScreen> {
       return;
     }
 
-    final sellingPrice = double.tryParse(_sellingPriceController.text.trim());
-    final costPrice = double.tryParse(_costPriceController.text.trim());
-    final stockValue = double.tryParse(_stockController.text.trim());
+    final sellingPrice = finiteNumber(_sellingPriceController.text.trim());
+    final costPrice = finiteNumber(_costPriceController.text.trim());
+    final stockValue = finiteNumber(_stockController.text.trim());
     if (sellingPrice == null ||
         costPrice == null ||
         stockValue == null ||
@@ -160,7 +163,7 @@ class _ManageProductScreenState extends State<ManageProductScreen> {
       // re-activate it on every edit, so only a new product is initialised.)
       final Product product;
       if (widget.product != null) {
-        product = widget.product!;
+        product = Product.fromJson(widget.product!.toJson());
       } else {
         product = Product()
           ..id = const Uuid().v4()
@@ -169,9 +172,9 @@ class _ManageProductScreenState extends State<ManageProductScreen> {
 
       product
         ..name = _nameController.text
-        ..sellingPrice = double.tryParse(_sellingPriceController.text) ?? 0
-        ..costPrice = double.tryParse(_costPriceController.text) ?? 0
-        ..stock = double.tryParse(_stockController.text) ?? 0
+        ..sellingPrice = finiteNumber(_sellingPriceController.text) ?? 0
+        ..costPrice = finiteNumber(_costPriceController.text) ?? 0
+        ..stock = finiteNumber(_stockController.text) ?? 0
         ..category = _categoryController.text
         ..subCategory = _subCategoryController.text
         ..barcode = barcode.isEmpty ? null : barcode
@@ -505,7 +508,7 @@ class _ManageProductScreenState extends State<ManageProductScreen> {
                         validator: (value) {
                           final text = value?.trim() ?? '';
                           if (text.isEmpty) return null;
-                          final rate = double.tryParse(text);
+                          final rate = finiteNumber(text);
                           if (rate == null || rate < 0 || rate > 100) {
                             return 'Enter a rate from 0 to 100';
                           }
@@ -542,6 +545,7 @@ class _ManageProductScreenState extends State<ManageProductScreen> {
                             ),
                           ),
                           const SizedBox(width: 16),
+                          if (context.read<AuthService>().isAdmin)
                           Expanded(
                             child: TextFormField(
                               controller: _costPriceController,
@@ -561,7 +565,7 @@ class _ManageProductScreenState extends State<ManageProductScreen> {
                           ),
                         ],
                       ),
-                      if (_showProfitMargin) ...[
+                      if (_showProfitMargin && context.read<AuthService>().isAdmin) ...[
                         const SizedBox(height: 16),
                         Container(
                           padding: const EdgeInsets.all(12),

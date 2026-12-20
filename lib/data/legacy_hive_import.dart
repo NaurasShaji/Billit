@@ -101,6 +101,11 @@ Future<int> _copyRecords<T>(
   final records = {
     for (final value in box.values.whereType<T>()) idOf(value): value
   };
+  for (final record in records.values.whereType<Sale>()) {
+    for (final item in record.items) {
+      item.nameAtSale ??= Db.products.get(item.productId)?.name;
+    }
+  }
   await store.putAll(records);
   return records.length;
 }
@@ -185,7 +190,7 @@ class _UserAdapter extends TypeAdapter<User> {
       ..username = f[1] as String
       ..password = f[2] as String
       ..userType = f[3] as UserType
-      ..securityAnswer = f[4] as String? ?? 'Buddy'
+      ..securityAnswer = f[4] as String? ?? ''
       ..securityQuestion =
           f[5] as String? ?? 'What is the name of your favourite pet?';
   }

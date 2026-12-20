@@ -4,7 +4,8 @@ import 'appearance_settings_screen.dart';
 import 'gst_settings_screen.dart';
 import 'invoice_settings_screen.dart';
 import 'invoice_customisation_screen.dart';
-import 'printer_settings_screen.dart';
+import 'printer_settings_screen.dart'
+    if (dart.library.js_interop) 'printer_settings_web.dart';
 import 'security_question_settings_screen.dart';
 import 'archive/change_password_screen.dart';
 import '../utils/theme_colors.dart';
